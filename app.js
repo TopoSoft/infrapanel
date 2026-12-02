@@ -22,8 +22,30 @@ let managed = false
 let baseTopology
 let selectedProject = ''
 let environment = '', compareWith = '', headings = []
+let privacy = false
+try { privacy = sessionStorage.getItem('infrapanel-privacy') === 'on' } catch { /* Optional preference. */ }
+const displayName = (node, project = false) => {
+  if (!privacy) return node?.name ?? ''
+  const rows = project ? (baseTopology.projectCatalog || baseTopology.projects || []) : baseTopology.services
+  const index = rows.findIndex(row=>row.id === (node?.originalId ?? node?.id))
+  return `${t(project ? 'privateProject' : 'privateResource')} ${index + 1}`
+}
+const displayGroup = group => privacy && !baseTopology.projects?.length
+  ? `${t('privateZone')} ${baseTopology.groups.findIndex(g=>g.id===group.id.split(':')[0])+1}`
+  : group.label[state.locale]
+const standardEnvironments = new Map([
+  ['dev',['Development','Izstrāde','Разработка']], ['test',['Test','Testēšana','Тест']],
+  ['integration',['Integration','Integrācija','Интеграция']], ['stage',['Staging','Pirmsprodukcija','Стейджинг']],
+  ['prod',['Production','Produkcija','Продакшен']],
+])
 const environments = () => [...(baseTopology.environments || []), {id:'unclassified',label:copy.unclassifiedEnvironment}]
-const environmentLabel = id => environments().find(item=>item.id===id)?.label[state.locale] || t('allEnvironments')
+const environmentLabel = id => {
+  const options = environments()
+  const index = options.findIndex(item=>item.id===id)
+  if (index < 0) return t('allEnvironments')
+  if (privacy && id !== 'unclassified') return standardEnvironments.get(id)?.[state.locale] ?? `${t('environment')} ${index+1}`
+  return options[index].label[state.locale]
+}
 let theme = 'overview', routeId = '', stepIndex = -1
 const projectRoutes = (scope = environment) => {
   if (!scope) return (baseTopology.routes || []).filter(r=>(r.project || '') === selectedProject)
@@ -153,14 +175,14 @@ function renderShell() {
   const workspace = t(managed ? 'live' : source ? 'localWorkspace' : 'workspace')
   const projects = baseTopology.projects
   const catalog = baseTopology.projectCatalog
-  const names = projects && new Map(baseTopology.services.map(node => [node.id,node.name]))
+  const names = projects && new Map(baseTopology.services.map(node => [node.id,displayName(node, true)]))
   app.innerHTML = `
     <aside class="sidebar">
       <div class="brand"><div class="mark" aria-hidden="true">⌬</div><div>InfraPanel<small>${workspace}</small></div></div>
       <nav ${catalog ? 'hidden' : ''} ${projects ? 'class="project-nav"' : ''} aria-label="${t('views')}"><div class="eyebrow">${t('views')}</div>
         ${projects ? `<button data-project="" aria-pressed="${!selectedProject}"><span class="nav-icon">◈</span>${t('all')}<b>${baseTopology.services.length}</b></button>
         ${projects.map(project => `<button data-project="${project.id}" aria-pressed="${selectedProject === project.id}"><span class="nav-icon">◇</span><span class="nav-label">${esc(names.get(project.id))}</span></button>`).join('')}` : `<button data-group=""><span class="nav-icon">◈</span>${t('all')}<b>${services.length}</b></button>
-        ${groups.map(g => `<button data-group="${g.id}"><span class="nav-icon ${g.color}">${esc(g.icon)}</span><span class="nav-label">${esc(g.label[state.locale])}</span><b>${services.filter(n => n.group === g.id).length}</b></button>`).join('')}`}
+        ${baseTopology.groups.map(g => `<button data-group="${g.id}"><span class="nav-icon ${g.color}">${privacy ? '◇' : esc(g.icon)}</span><span class="nav-label">${esc(displayGroup(g))}</span><b>${services.filter(n => n.group.split(':')[0] === g.id).length}</b></button>`).join('')}`}
       </nav>
       <div class="side-foot"><i></i>${t(managed ? 'live' : source ? 'imported' : 'demo')}</div>
     </aside>
@@ -172,15 +194,16 @@ function renderShell() {
       <section class="headline"><div class="eyebrow">● &nbsp; ${workspace}</div><h1>${t(catalog ? 'inventory' : 'map')}</h1><p>${t(catalog ? 'catalogIntro' : 'intro')}</p></section>
       ${baseTopology.kubernetesObservedAt ? '<p id="kubernetes-freshness"></p>' : ''}
       <div class="source-bar">
+        <button id="privacy" type="button" aria-pressed="${privacy}" aria-describedby="privacy-note">${t('hideSensitive')}</button><span id="privacy-note" ${privacy ? '' : 'hidden'}>${t('privacyNote')}</span>
         ${architectureTopology ? `<button data-map="architecture" aria-pressed="${baseTopology === architectureTopology}">${t('architecture')}</button><button data-map="inventory" aria-pressed="${baseTopology === (demoOnly ? demoCatalog : managedTopology)}">${t('inventory')}</button>` : ''}
         ${demoOnly ? (standaloneDemo ? '' : `<a id="return-to-panel" href="./">${t('returnToPanel')}</a>`) : `<button id="import" type="button">${t('import')}</button><a id="open-demo" href="?demo=1">${t('demoMode')}</a>`}
         <input id="topology-file" type="file" accept=".json,application/json" hidden>
         <a href="./topology.example.json" download>${t('download')}</a>
-        ${source ? `<button id="example" type="button">${t('restore')}</button><span class="filename">${esc(source)}</span>` : ''}
+        ${source ? `<button id="example" type="button">${t('restore')}</button>${privacy ? '' : `<span class="filename">${esc(source)}</span>`}` : ''}
         ${managedTopology && !managed && !architectureTopology ? `<button id="managed" type="button">${t('live')}</button>` : ''}
         <span id="import-error" role="alert" hidden></span>
       </div>
-      ${!catalog && baseTopology.environments?.length ? `<div class="source-bar"><label>${t('environment')} <select id="environment"><option value="">${t('allEnvironments')}</option>${environments().map(e=>`<option value="${e.id}" ${environment===e.id?'selected':''}>${esc(e.label[state.locale])}</option>`).join('')}</select></label>${environment ? `<label>${t('compareEnvironment')} <select id="compare-environment"><option value="">${t('noComparison')}</option>${environments().filter(e=>e.id!==environment).map(e=>`<option value="${e.id}" ${compareWith===e.id?'selected':''}>${esc(e.label[state.locale])}</option>`).join('')}</select></label>` : ''}</div>` : ''}
+      ${!catalog && baseTopology.environments?.length ? `<div class="source-bar"><label>${t('environment')} <select id="environment"><option value="">${t('allEnvironments')}</option>${environments().map(e=>`<option value="${e.id}" ${environment===e.id?'selected':''}>${esc(environmentLabel(e.id))}</option>`).join('')}</select></label>${environment ? `<label>${t('compareEnvironment')} <select id="compare-environment"><option value="">${t('noComparison')}</option>${environments().filter(e=>e.id!==environment).map(e=>`<option value="${e.id}" ${compareWith===e.id?'selected':''}>${esc(environmentLabel(e.id))}</option>`).join('')}</select></label>` : ''}</div>` : ''}
       <details class="route-panel" id="manual"><summary>${['Documentation','Dokumentācija','Документация'][state.locale]}</summary><p><a href="./docs/MANUAL.md" target="_blank" rel="noopener">InfraPanel manual (EN)</a></p><label>${['Search the manual','Meklēt rokasgrāmatā','Поиск по руководству'][state.locale]} <input id="manual-search" type="search"></label><ul id="manual-results" aria-live="polite"></ul></details>
       ${catalog ? '<div id="project-catalog"></div>' : `<section class="stats ${managed ? 'live-stats' : ''}" aria-label="${t('services')}">
         ${[['services',services.length,'edge','◈'],['links',links.length,'app','⌁'],['ok',0,'data','✓'],['warn',0,'warning','!'],...(managed ? [['down',0,'danger','×'],['unchecked',0,'neutral','?']] : [])].map(([label,count,color,icon])=>`<div class="stat ${color}"><span class="stat-icon" aria-hidden="true">${icon}</span><div><span>${t(label)}</span><strong data-stat="${label}">${count}</strong></div></div>`).join('')}
@@ -218,7 +241,7 @@ function renderCatalog() {
   const renderBranch = (project, ancestorMatches = false) => {
     const remotes = Object.entries(project.remotes)
     const aliases = project.aliases || []
-    const matches = !query || [project.name, project.id, project.description, project.purpose, ...aliases, ...remotes.flat(), ...(project.placements || [])]
+    const matches = !query || (privacy ? [displayName(project,true)] : [project.name, project.id, project.description, project.purpose, ...aliases, ...remotes.flat(), ...(project.placements || [])])
       .some(value => value?.toLocaleLowerCase().includes(query))
     const branches = children.get(project.id) || []
     const nested = branches.map(child => renderBranch(child, ancestorMatches || matches)).join('')
@@ -226,8 +249,8 @@ function renderCatalog() {
     const isGroup = project.kind === 'group'
     const label = isGroup && project.status !== 'deployed' ? 'catalogGroup' : project.status
     const badge = `<span class="catalog-badge ${label}">${t(label)}</span>`
-    const title = `${esc(project.name)} ${badge}`
-    const body = `${project.description ? `<p>${esc(project.description)}</p>` : ''}
+    const title = `${esc(displayName(project,true))} ${badge}`
+    const body = privacy ? '' : `${project.description ? `<p>${esc(project.description)}</p>` : ''}
       ${project.purpose ? `<p><strong>${t('catalogPurpose')}:</strong> ${esc(project.purpose)}</p>` : ''}
       ${aliases.length ? `<p><strong>${t('catalogAliases')}:</strong> ${esc(aliases.join(', '))}</p>` : ''}
       ${project.placements?.length ? `<h4>${t('catalogPlacement')}</h4><ul class="secret-locations">${project.placements.map(value => `<li><code>${esc(value)}</code></li>`).join('')}</ul>` : ''}
@@ -275,8 +298,8 @@ function updateView() {
     const focused = document.activeElement?.dataset
     const scenarios = ['current','planned','recovery'].filter(mode => mode === 'current' || byTheme().some(r => r.scenario === mode))
     panel.hidden = !routes.length && theme !== 'storage' && scenarios.length === 1
-    panel.innerHTML = `${scenarios.length > 1 ? `<div class="route-actions">${scenarios.map(mode => `<button data-scenario="${mode}" aria-pressed="${scenario === mode}">${t(mode)}</button>`).join('')}</div>` : ''}${scenario !== 'current' ? `<p>${t('scenarioNote')}</p>` : ''}${routes.length ? `<strong>${t('routes')}</strong><div class="route-actions">${routes.map(r => `<button data-route="${r.id}" aria-pressed="${r.id === routeId}">${esc(r.title[state.locale])}</button>`).join('')}${route ? `<button data-route="">${t('allRoutes')}</button><button data-walk="start">${t('explainRoute')}</button>` : ''}</div><small>${t('routeNote')}</small>` : `<p>${t(theme === 'storage' ? 'noStorage' : 'noProjectEvidence')}</p>`}
-      ${step ? `<p role="status">${stepIndex + 1}/${route.steps.length} · ${esc(step.text[state.locale])}</p><div class="route-actions"><button data-walk="prev" ${stepIndex === 0 ? 'disabled' : ''}>${t('previousStep')}</button><button data-walk="next" ${stepIndex + 1 === route.steps.length ? 'disabled' : ''}>${t('nextStep')}</button><button data-walk="end">${t('endWalk')}</button></div>` : ''}`
+    panel.innerHTML = `${scenarios.length > 1 ? `<div class="route-actions">${scenarios.map(mode => `<button data-scenario="${mode}" aria-pressed="${scenario === mode}">${t(mode)}</button>`).join('')}</div>` : ''}${scenario !== 'current' ? `<p>${t('scenarioNote')}</p>` : ''}${routes.length ? `<strong>${t('routes')}</strong><div class="route-actions">${routes.map((r,index) => `<button data-route="${r.id}" aria-pressed="${r.id === routeId}">${esc(privacy ? `${t('privateRoute')} ${index+1}` : r.title[state.locale])}</button>`).join('')}${route ? `<button data-route="">${t('allRoutes')}</button><button data-walk="start">${t('explainRoute')}</button>` : ''}</div><small>${t('routeNote')}</small>` : `<p>${t(theme === 'storage' ? 'noStorage' : 'noProjectEvidence')}</p>`}
+      ${step ? `<p role="status">${stepIndex + 1}/${route.steps.length}${privacy ? '' : ` · ${esc(step.text[state.locale])}`}</p><div class="route-actions"><button data-walk="prev" ${stepIndex === 0 ? 'disabled' : ''}>${t('previousStep')}</button><button data-walk="next" ${stepIndex + 1 === route.steps.length ? 'disabled' : ''}>${t('nextStep')}</button><button data-walk="end">${t('endWalk')}</button></div>` : ''}`
     if (focused && (focused.route !== undefined || focused.walk)) {
       const control = [...panel.querySelectorAll('button')].find(button => !button.disabled && (focused.walk ? button.dataset.walk === focused.walk : button.dataset.route === focused.route))
       const fallback = step ? panel.querySelector('[data-walk]:not(:disabled):not([data-walk="start"])') : panel.querySelector('button:not(:disabled)')
@@ -285,14 +308,14 @@ function updateView() {
     }
   }
   const query = state.query.trim().toLocaleLowerCase()
-  const visible = new Set(services.filter(n => !query || [n.name, n.role, ...(n.runtime || []), ...(n.secretLocations || []), ...(n.secretDeployments || []).flatMap(row => [row.source, row.destination, row.server || '', row.namespace || ''])].some(value=>value.toLocaleLowerCase().includes(query))).map(n=>n.id))
-  if (query) for (const candidate of routes) {
+  const visible = new Set(services.filter(n => !query || (privacy ? [displayName(n)] : [n.name, n.role, ...(n.runtime || []), ...(n.secretLocations || []), ...(n.secretDeployments || []).flatMap(row => [row.source, row.destination, row.server || '', row.namespace || ''])]).some(value=>value.toLocaleLowerCase().includes(query))).map(n=>n.id))
+  if (query && !privacy) for (const candidate of routes) {
     if ([...candidate.title, ...candidate.steps.flatMap(row => [row.label || '', ...row.text])].some(value => value.toLocaleLowerCase().includes(query))) {
       for (const {edge:[from,to]} of candidate.steps) { visible.add(from); visible.add(to) }
     }
   }
   const active = new Set(services.filter(n => (route ? routeNodes.has(n.id) : visible.has(n.id) && (!state.group || n.group.split(':')[0] === state.group)) && (theme !== 'storage' || storageNodes.has(n.id))).map(n=>n.id))
-  document.querySelector('#view-title').textContent = theme !== 'overview' ? t(themes[theme]) : selectedProject ? baseTopology.services.find(n=>n.id===selectedProject)?.name : state.group ? groupById.get(state.group || '')?.label[state.locale] || baseTopology.groups.find(g=>g.id===state.group)?.label[state.locale] : t('all')
+  document.querySelector('#view-title').textContent = theme !== 'overview' ? t(themes[theme]) : selectedProject ? displayName({id:selectedProject, name:baseTopology.services.find(n=>n.id===selectedProject)?.name},true) : state.group ? displayGroup(baseTopology.groups.find(g=>g.id===state.group)) : t('all')
   document.querySelector('#empty').textContent = services.length ? t('empty') : t('noProjectEvidence')
   document.querySelector('#empty').hidden = active.size > 0
   document.querySelectorAll('[data-group]').forEach(b=>b.setAttribute('aria-pressed', b.dataset.group === state.group))
@@ -302,7 +325,7 @@ function updateView() {
   motion.setAttribute('aria-pressed', state.paused)
   document.querySelector('#scene').innerHTML = `
     ${headings.map(h=>`<text class="environment-heading" x="${h.x}" y="34">${esc(h.label)}${h.empty ? ` · ${t('noProjectEvidence')}` : ''}</text>`).join('')}
-    ${groups.map(g=>`<g class="zone ${g.color} ${state.group && state.group !== g.id.split(':')[0] ? 'muted' : ''}" data-zone="${g.id}" transform="translate(${g.x} ${g.y})"><rect width="${g.width}" height="${g.height}" rx="13"/><title>${esc(g.label[state.locale])}</title><svg x="17" y="18" width="${g.width - 30}" height="24"><text y="16">${esc(g.icon)} &nbsp; ${esc(g.label[state.locale].toLocaleUpperCase())}</text></svg>${selectedProject && !services.some(node=>node.group===g.id) ? `<text class="unverified-lane" x="22" y="70">${t('noProjectEvidence')}</text>` : ''}</g>`).join('')}
+    ${groups.map(g=>`<g class="zone ${g.color} ${state.group && state.group !== g.id.split(':')[0] ? 'muted' : ''}" data-zone="${g.id}" transform="translate(${g.x} ${g.y})"><rect width="${g.width}" height="${g.height}" rx="13"/><title>${esc(displayGroup(g))}</title><svg x="17" y="18" width="${g.width - 30}" height="24"><text y="16">${privacy ? '◇' : esc(g.icon)} &nbsp; ${esc(displayGroup(g).toLocaleUpperCase())}</text></svg>${selectedProject && !services.some(node=>node.group===g.id) ? `<text class="unverified-lane" x="22" y="70">${t('noProjectEvidence')}</text>` : ''}</g>`).join('')}
     ${links.map(([from,to,type],i)=> {
       const key = [from,to,type].join(':')
       const routeRow = routeEdges.get(key)
@@ -312,13 +335,13 @@ function updateView() {
       const related = state.selected === from || state.selected === to
       if (!routeRow && type === 'membership' && a.group !== b.group && !related && !selectedProject) return ''
       const path = routeRow?.reverse ? pathBetween(b,a) : pathBetween(a,b)
-      return `<g class="wire ${type} ${routeRow ? 'route-active' : ''} ${current ? 'route-step' : ''} ${route ? (!routeRow || (step && !current) ? 'muted' : '') : state.selected && !related ? 'muted' : ''}"><path d="${path}" ${routeRow ? 'marker-end="url(#route-arrow)"' : ''}/><path class="signal phase-${i % 7}" pathLength="100" d="${path}"/>${routeRow?.label ? `<text class="route-label" x="${(a.x+b.x+cardW)/2}" y="${(a.y+b.y+cardH)/2-8}" text-anchor="middle">${esc(routeRow.label)}</text>` : ''}</g>`
+      return `<g class="wire ${type} ${routeRow ? 'route-active' : ''} ${current ? 'route-step' : ''} ${route ? (!routeRow || (step && !current) ? 'muted' : '') : state.selected && !related ? 'muted' : ''}"><path d="${path}" ${routeRow ? 'marker-end="url(#route-arrow)"' : ''}/><path class="signal phase-${i % 7}" pathLength="100" d="${path}"/>${!privacy && routeRow?.label ? `<text class="route-label" x="${(a.x+b.x+cardW)/2}" y="${(a.y+b.y+cardH)/2-8}" text-anchor="middle">${esc(routeRow.label)}</text>` : ''}</g>`
     }).join('')}
     ${services.map(n=> {
       const included = active.has(n.id)
       const neighbor = state.selected && links.some(([a,b]) => a === state.selected && b === n.id || b === state.selected && a === n.id)
       const group = groupById.get(n.group)
-      return `<g class="node ${group.color} ${included ? '' : 'muted'} ${state.selected === n.id ? 'selected' : ''} ${neighbor ? 'neighbor' : ''}" data-node="${n.id}" role="button" tabindex="${included ? 0 : -1}" ${included ? '' : 'aria-hidden="true"'} aria-label="${esc(n.name)}" transform="translate(${n.x} ${n.y})"><title>${esc(n.name)}: ${esc(n.role)}</title><rect class="node-box" width="${cardW}" height="${cardH}" rx="9"/><rect class="icon-box" x="12" y="15" width="29" height="31" rx="6"/><text class="node-icon" x="26.5" y="36" text-anchor="middle">${esc(group.icon)}</text><g clip-path="url(#node-text)"><text class="node-name" x="49" y="28">${esc(n.name)}</text><text class="node-role" x="49" y="45">${esc(n.role)}</text></g><circle class="status" cx="158" cy="12" r="3"/></g>`
+      return `<g class="node ${group.color} ${included ? '' : 'muted'} ${state.selected === n.id ? 'selected' : ''} ${neighbor ? 'neighbor' : ''}" data-node="${n.id}" role="button" tabindex="${included ? 0 : -1}" ${included ? '' : 'aria-hidden="true"'} aria-label="${esc(displayName(n))}" transform="translate(${n.x} ${n.y})"><title>${esc(displayName(n))}${privacy ? '' : `: ${esc(n.role)}`}</title><rect class="node-box" width="${cardW}" height="${cardH}" rx="9"/><rect class="icon-box" x="12" y="15" width="29" height="31" rx="6"/><text class="node-icon" x="26.5" y="36" text-anchor="middle">${privacy ? '◇' : esc(group.icon)}</text><g clip-path="url(#node-text)"><text class="node-name" x="49" y="28">${esc(displayName(n))}</text><text class="node-role" x="49" y="45">${privacy ? '' : esc(n.role)}</text></g><circle class="status" cx="158" cy="12" r="3"/></g>`
     }).join('')}`
   document.querySelector('#graph').classList.toggle('paused', state.paused)
   applyCamera()
@@ -334,12 +357,12 @@ function renderDetails() {
   const relations = direction => {
     const index = direction === 'incoming' ? 1 : 0
     const related = links.filter(link => link[index] === node.id)
-    return related.length ? related.map(link=>`<button data-related="${esc(link[1-index])}"><i class="${link[2]}"></i>${esc(byId.get(link[1-index]).name)}<span>↗</span></button>`).join('') : `<p>${t('noLinks')}</p>`
+    return related.length ? related.map(link=>`<button data-related="${esc(link[1-index])}"><i class="${link[2]}"></i>${esc(displayName(byId.get(link[1-index])))}<span>↗</span></button>`).join('') : `<p>${t('noLinks')}</p>`
   }
-  panel.innerHTML = `<button class="close" aria-label="${t('close')}">×</button><div class="eyebrow">${t('detail')}</div><h2>${esc(node.name)}</h2><p>${esc(node.description?.[state.locale] ?? node.role)}</p><span class="badge"></span>${managed ? '<p id="probe-info"></p>' : ''}
-    ${node.runtime?.length ? `<h3>${t('runtimeDetails')}</h3><ul class="secret-locations">${node.runtime.map(value=>`<li><code>${esc(value)}</code></li>`).join('')}</ul>` : ''}
-    ${node.secretLocations?.length ? `<h3>${t('secretLocations')}</h3><ul class="secret-locations">${node.secretLocations.map(location=>`<li><code>${esc(location)}</code></li>`).join('')}</ul>` : ''}
-    ${node.secretDeployments?.length ? `<h3>${t('secretDeployments')}</h3><ul class="secret-locations">${node.secretDeployments.map(row=>`<li><strong>${t('secretSource')}:</strong> <code>${esc(row.source)}</code><br><strong>${t('secretServer')}:</strong> <code>${esc(row.server ?? t('unverifiedSecret'))}</code><br><strong>${t('secretNamespace')}:</strong> <code>${esc(row.namespace ?? t('unverifiedSecret'))}</code><br><strong>${t('secretDestination')}:</strong> <code>${esc(row.destination)}</code></li>`).join('')}</ul>` : ''}
+  panel.innerHTML = `<button class="close" aria-label="${t('close')}">×</button><div class="eyebrow">${t('detail')}</div><h2>${esc(displayName(node))}</h2>${privacy ? '' : `<p>${esc(node.description?.[state.locale] ?? node.role)}</p>`}<span class="badge"></span>${managed ? '<p id="probe-info"></p>' : ''}
+    ${!privacy && node.runtime?.length ? `<h3>${t('runtimeDetails')}</h3><ul class="secret-locations">${node.runtime.map(value=>`<li><code>${esc(value)}</code></li>`).join('')}</ul>` : ''}
+    ${!privacy && node.secretLocations?.length ? `<h3>${t('secretLocations')}</h3><ul class="secret-locations">${node.secretLocations.map(location=>`<li><code>${esc(location)}</code></li>`).join('')}</ul>` : ''}
+    ${!privacy && node.secretDeployments?.length ? `<h3>${t('secretDeployments')}</h3><ul class="secret-locations">${node.secretDeployments.map(row=>`<li><strong>${t('secretSource')}:</strong> <code>${esc(row.source)}</code><br><strong>${t('secretServer')}:</strong> <code>${esc(row.server ?? t('unverifiedSecret'))}</code><br><strong>${t('secretNamespace')}:</strong> <code>${esc(row.namespace ?? t('unverifiedSecret'))}</code><br><strong>${t('secretDestination')}:</strong> <code>${esc(row.destination)}</code></li>`).join('')}</ul>` : ''}
     <h3>${t('incoming')}</h3>${relations('incoming')}<h3>${t('outgoing')}</h3>${relations('outgoing')}`
 }
 
@@ -359,7 +382,7 @@ function updateStatus() {
     const dot = document.querySelector(`[data-node="${node.id}"] .status`)
     dot.setAttribute('class', `status ${statusClass(status)}`)
     const label = dot.parentElement.querySelector('title')
-    label.textContent = `${node.name}: ${node.role} · ${t(status)}`
+    label.textContent = `${displayName(node)}${privacy ? '' : `: ${node.role}`} · ${t(status)}`
   }
   for (const [status,count] of Object.entries(counts)) {
     const stat = document.querySelector(`[data-stat="${status}"]`)
@@ -378,7 +401,7 @@ function updateStatus() {
   if (managed) {
     document.querySelector('#monitor-state').textContent = offline ? t('monitorOffline') : t('liveFooter')
     const eventNodes = new Map(services.map(n=>[n.originalId ?? n.id,n]))
-    document.querySelector('#event-list').innerHTML = events.filter(e=>eventNodes.has(e.id) && liveStates.includes(e.from) && liveStates.includes(e.to)).slice(0,20).map(e=>`<li>${esc(new Date(e.at).toLocaleString(locales[state.locale]))} · ${esc(eventNodes.get(e.id).name)}: ${t(e.from)} → ${t(e.to)}</li>`).join('')
+    document.querySelector('#event-list').innerHTML = events.filter(e=>eventNodes.has(e.id) && liveStates.includes(e.from) && liveStates.includes(e.to)).slice(0,20).map(e=>`<li>${esc(new Date(e.at).toLocaleString(locales[state.locale]))} · ${esc(displayName(eventNodes.get(e.id)))}: ${t(e.from)} → ${t(e.to)}</li>`).join('')
   }
 }
 
@@ -437,6 +460,15 @@ function closeDetails() {
 }
 
 app.addEventListener('click', event => {
+  if (event.target.closest('#privacy')) {
+    privacy = !privacy
+    try { sessionStorage.setItem('infrapanel-privacy', privacy ? 'on' : 'off') } catch { /* Optional preference. */ }
+    state.query = ''
+    setGeometry()
+    renderShell()
+    document.querySelector('#privacy').focus()
+    return
+  }
   const project = event.target.closest('[data-project]')
   if (project) {
     useTopology(baseTopology, source, managed, project.dataset.project)
@@ -605,7 +637,7 @@ app.addEventListener('change', async event => {
     } catch (error) {
       if (sequence !== importSequence) return
       const output = document.querySelector('#import-error')
-      output.textContent = field ? `${error.message}: ${field}` : error.message
+      output.textContent = field && !privacy ? `${error.message}: ${field}` : error.message
       output.hidden = false
     }
     return

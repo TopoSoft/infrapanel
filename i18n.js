@@ -1,5 +1,11 @@
 export const locales = ['en', 'lv', 'ru']
 export const copy = {
+  hideSensitive: ['Hide sensitive information','Slēpt sensitīvu informāciju','Скрыть чувствительные данные'],
+  privacyNote: ['Screen sharing mode. The browser still has access to the original data.','Ekrāna kopīgošanas režīms. Pārlūkprogrammai joprojām ir pieejami sākotnējie dati.','Режим демонстрации экрана. Исходные данные остаются доступны браузеру.'],
+  privateResource: ['Resource','Resurss','Ресурс'],
+  privateProject: ['Project','Projekts','Проект'],
+  privateZone: ['Zone','Zona','Зона'],
+  privateRoute: ['Route','Maršruts','Маршрут'],
   environment: ['Environment','Vide','Окружение'],
   allEnvironments: ['All environments','Visas vides','Все окружения'],
   unclassifiedEnvironment: ['Unclassified','Neklasificēta','Не определено'],

@@ -6,6 +6,8 @@ From the repository root, run `python3 -m http.server 4176 --bind 127.0.0.1`. Op
 
 ## Explore
 
+Select **Hide sensitive information** before sharing your screen. It replaces project and resource names with numbered labels and hides addresses, runtime evidence, secret pointers, Git remotes, and walkthrough text. The map, links, status indicators, and environment filters remain available. Click the same control to restore the original view. The setting is remembered in the current browser tab. It does not redact the source data or restrict browser/API access. Use **Public sample** instead when sharing the panel itself with an external viewer.
+
 - Open **Documentation** to search the text of this English manual without changing the map filters. It does not index private repositories or runbooks.
 - Pick a project to open Overview, Network and access, Deployment placement, Storage and backups, Secrets or Monitoring. Only the project's explicit resources and links are included. `Ctrl+K` focuses search, which matches route text and technical document pointers in node details as well as node text.
 - **Public sample** opens the same architecture and project catalog views with fictional data, including project lanes and current, planned and recovery routes. It does not request private APIs. **Back to main panel** returns to the main view in the same tab. This switch is not a security boundary on a private server. Use `python3 monitor.py --demo-only --port 4181` for an independent sample-only server, which has no main panel to return to, refuses all private inventory options and returns 404 for private APIs.
