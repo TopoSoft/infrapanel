@@ -67,6 +67,12 @@ with TemporaryDirectory() as work, ThreadingHTTPServer(('127.0.0.1', 0), Fixture
     Thread(target=fixture.serve_forever, daemon=True).start()
     root = f'http://127.0.0.1:{fixture.server_port}'
     config = Path(work) / 'probes.json'
+    architecture_file = Path(work) / 'architecture.json'
+    architecture = json.loads((ROOT / 'topology.example.json').read_text())
+    architecture['services'][0]['name'] = 'Architecture clients'
+    architecture['services'][1]['secretLocations'] = ['example/inventory/vault.yml']
+    architecture['services'][1]['secretDeployments'] = [{'source': 'kv/example/web', 'server': 'vault.example.test', 'destination': 'Kubernetes Secret · example-cluster / demo / web-runtime'}]
+    architecture_file.write_text(json.dumps(architecture))
     config.write_text(json.dumps({'version':1, 'intervalSeconds':5, 'timeoutSeconds':1,
                                   'probes':{'cdn':{'url':root+'/health'}, 'users':{'url':root+'/redirect','expected':[302]}},
                                   'feeds':[{'url':root+'/feed','services':{'api':'upstream'},
@@ -76,7 +82,8 @@ with TemporaryDirectory() as work, ThreadingHTTPServer(('127.0.0.1', 0), Fixture
         port = sock.getsockname()[1]
     url = f'http://127.0.0.1:{port}'
     process = subprocess.Popen([sys.executable, str(ROOT/'monitor.py'), '--port', str(port),
-                                '--topology', str(ROOT/'topology.example.json'), '--probes', str(config)])
+                                '--topology', str(ROOT/'topology.example.json'), '--probes', str(config),
+                                '--architecture', str(architecture_file)])
 
     def read(path):
         with urlopen(url + path, timeout=2) as response:
@@ -98,9 +105,20 @@ with TemporaryDirectory() as work, ThreadingHTTPServer(('127.0.0.1', 0), Fixture
             errors = []
             page.on('pageerror', lambda error: errors.append(str(error)))
             page.goto(url)
+            expect(page.get_by_role('button', name='Architecture', exact=True)).to_have_attribute('aria-pressed', 'true')
+            expect(page.get_by_role('button', name='Architecture clients')).to_be_visible()
+            page.get_by_role('button', name='Project catalog').click()
+            expect(page.get_by_role('button', name='Public clients')).to_be_visible()
+            page.get_by_role('button', name='Architecture', exact=True).click()
+            page.get_by_role('searchbox').fill('vault.yml')
+            expect(page.locator('.node:not(.muted)')).to_have_count(1)
             expect(page.locator('[data-stat="ok"]')).to_have_text('3')
             expect(page.locator('[data-stat="unchecked"]')).to_have_text('9')
             page.get_by_role('button', name='Cloudflare').click()
+            expect(page.locator('#details')).to_contain_text('example/inventory/vault.yml')
+            expect(page.locator('#details')).to_contain_text('vault.example.test')
+            expect(page.locator('#details')).to_contain_text('Not verified')
+            expect(page.locator('#details')).to_contain_text('example-cluster / demo / web-runtime')
             expect(page.locator('#probe-info')).to_contain_text('HTTP 200')
             behavior.update(code=503, feed='degraded')
             expect(page.locator('#details .badge')).to_contain_text('Check failed', timeout=20000)

@@ -173,7 +173,7 @@ class Monitor:
             return list(reversed(self.events))
 
 
-def handler_for(topology, monitor, port):
+def handler_for(topology, monitor, port, architecture=None):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
@@ -187,6 +187,8 @@ def handler_for(topology, monitor, port):
                 self.reply((ROOT / name).read_bytes(), content_type)
             elif self.path == '/api/topology':
                 self.reply(json.dumps(topology).encode(), 'application/json')
+            elif self.path == '/api/architecture' and architecture is not None:
+                self.reply(json.dumps(architecture).encode(), 'application/json')
             elif self.path == '/api/status':
                 self.reply(json.dumps(monitor.snapshot()).encode(), 'application/json')
             elif self.path == '/api/events':
@@ -214,17 +216,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--topology', required=True)
     parser.add_argument('--probes', required=True)
+    parser.add_argument('--architecture', help='Optional topology for the default architecture view')
     parser.add_argument('--port', type=int, default=4180)
     args = parser.parse_args()
     if not 1024 <= args.port <= 65535:
         parser.error('port must be in the range 1024–65535')
     try:
         topology = read_json(args.topology)
+        architecture = read_json(args.architecture) if args.architecture else None
+        if args.architecture and (not isinstance(architecture, dict) or architecture.get('version') != 1):
+            raise ValueError('Expected architecture topology version 1')
         interval, timeout, probes, feeds = load_config(args.probes, topology)
     except (OSError, ValueError, KeyError, TypeError):
         parser.error('Invalid topology/probe configuration. Check the manual and service IDs.')
     monitor = Monitor(interval, timeout, probes, feeds)
-    with ThreadingHTTPServer(('127.0.0.1', args.port), handler_for(topology, monitor, args.port)) as server:
+    with ThreadingHTTPServer(('127.0.0.1', args.port), handler_for(topology, monitor, args.port, architecture)) as server:
         thread = threading.Thread(target=monitor.run, daemon=True)
         thread.start()
         print(f'InfraPanel at http://127.0.0.1:{args.port}/ ({len(probes)} HTTP checks, {len(feeds)} feeds)', flush=True)

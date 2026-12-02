@@ -28,7 +28,12 @@ export function validateTopology(input) {
   for (const [i, service] of input.services.entries()) {
     require(service && id(service.id) && !serviceIds.has(service.id) && groupIds.has(service.group)
       && text(service.name, 100) && text(service.role, 140) && fits(service, cardW, cardH, input)
-      && ['ok', 'warn', 'unknown'].includes(service.status) && (service.description === undefined || localized(service.description, 1000)), `services[${i}]`)
+      && ['ok', 'warn', 'unknown'].includes(service.status) && (service.description === undefined || localized(service.description, 1000))
+      && (service.secretLocations === undefined || (Array.isArray(service.secretLocations) && service.secretLocations.length <= 12
+        && service.secretLocations.every(value => text(value, 260))))
+      && (service.secretDeployments === undefined || (Array.isArray(service.secretDeployments) && service.secretDeployments.length <= 24
+        && service.secretDeployments.every(row => row && text(row.source, 260) && text(row.destination, 260)
+          && ['server', 'namespace'].every(key => row[key] === undefined || text(row[key], 160))))), `services[${i}]`)
     serviceIds.add(service.id)
   }
   const edges = new Set()

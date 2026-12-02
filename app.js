@@ -11,6 +11,7 @@ let drag = null
 let lastDetailTrigger = null
 let example
 let managedTopology = null
+let architectureTopology = null
 let source = ''
 let importSequence = 0
 let managed = false
@@ -83,11 +84,12 @@ function renderShell() {
       </div></header>
       <section class="headline"><div class="eyebrow">● &nbsp; ${workspace}</div><h1>${t('map')}</h1><p>${t('intro')}</p></section>
       <div class="source-bar">
+        ${architectureTopology ? `<button data-map="architecture" aria-pressed="${managed && groups === architectureTopology.groups}">${t('architecture')}</button><button data-map="inventory" aria-pressed="${managed && groups === managedTopology.groups}">${t('inventory')}</button>` : ''}
         <button id="import" type="button">${t('import')}</button>
         <input id="topology-file" type="file" accept=".json,application/json" hidden>
         <a href="./topology.example.json" download>${t('download')}</a>
         ${source ? `<button id="example" type="button">${t('restore')}</button><span class="filename">${esc(source)}</span>` : ''}
-        ${managedTopology && !managed ? `<button id="managed" type="button">${t('live')}</button>` : ''}
+        ${managedTopology && !managed && !architectureTopology ? `<button id="managed" type="button">${t('live')}</button>` : ''}
         <span id="import-error" role="alert" hidden></span>
       </div>
       <section class="stats ${managed ? 'live-stats' : ''}" aria-label="${t('services')}">
@@ -137,7 +139,7 @@ function pathBetween(a, b) {
 
 function updateView() {
   const query = state.query.trim().toLocaleLowerCase()
-  const visible = new Set(services.filter(n => !query || `${n.name} ${n.role}`.toLocaleLowerCase().includes(query)).map(n=>n.id))
+  const visible = new Set(services.filter(n => !query || [n.name, n.role, ...(n.secretLocations || []), ...(n.secretDeployments || []).flatMap(row => [row.source, row.destination, row.server || '', row.namespace || ''])].some(value=>value.toLocaleLowerCase().includes(query))).map(n=>n.id))
   const active = new Set(services.filter(n => visible.has(n.id) && (!state.group || n.group === state.group)).map(n=>n.id))
   document.querySelector('#view-title').textContent = state.group ? groupById.get(state.group).label[state.locale] : t('all')
   document.querySelector('#empty').hidden = active.size > 0
@@ -179,6 +181,8 @@ function renderDetails() {
     return related.length ? related.map(link=>`<button data-related="${esc(link[1-index])}"><i class="${link[2]}"></i>${esc(byId.get(link[1-index]).name)}<span>↗</span></button>`).join('') : `<p>${t('noLinks')}</p>`
   }
   panel.innerHTML = `<button class="close" aria-label="${t('close')}">×</button><div class="eyebrow">${t('detail')}</div><h2>${esc(node.name)}</h2><p>${esc(node.description?.[state.locale] ?? node.role)}</p><span class="badge"></span>${managed ? '<p id="probe-info"></p>' : ''}
+    ${node.secretLocations?.length ? `<h3>${t('secretLocations')}</h3><ul class="secret-locations">${node.secretLocations.map(location=>`<li><code>${esc(location)}</code></li>`).join('')}</ul>` : ''}
+    ${node.secretDeployments?.length ? `<h3>${t('secretDeployments')}</h3><ul class="secret-locations">${node.secretDeployments.map(row=>`<li><strong>${t('secretSource')}:</strong> <code>${esc(row.source)}</code><br><strong>${t('secretServer')}:</strong> <code>${esc(row.server ?? t('unverifiedSecret'))}</code><br><strong>${t('secretNamespace')}:</strong> <code>${esc(row.namespace ?? t('unverifiedSecret'))}</code><br><strong>${t('secretDestination')}:</strong> <code>${esc(row.destination)}</code></li>`).join('')}</ul>` : ''}
     <h3>${t('incoming')}</h3>${relations('incoming')}<h3>${t('outgoing')}</h3>${relations('outgoing')}`
 }
 
@@ -268,6 +272,13 @@ function closeDetails() {
 }
 
 app.addEventListener('click', event => {
+  const map = event.target.closest('[data-map]')
+  if (map) {
+    importSequence++
+    useTopology(map.dataset.map === 'architecture' ? architectureTopology : managedTopology, '', true)
+    document.querySelector(`[data-map="${map.dataset.map}"]`).focus()
+    return
+  }
   if (event.target.closest('#import')) document.querySelector('#topology-file').click()
   if (event.target.closest('#managed')) { importSequence++; useTopology(managedTopology, '', true); document.querySelector('#import').focus() }
   if (event.target.closest('#example')) { importSequence++; useTopology(example); document.querySelector('#import').focus() }
@@ -357,7 +368,9 @@ try {
   const configured = await json('./api/topology', true)
   if (configured !== null) managedTopology = validateTopology(configured)
   if (managedTopology) {
-    useTopology(managedTopology, '', true)
+    const architecture = await json('./api/architecture', true)
+    if (architecture !== null) architectureTopology = validateTopology(architecture)
+    useTopology(architectureTopology || managedTopology, '', true)
     void refreshMonitor()
   } else useTopology(example)
 } catch {

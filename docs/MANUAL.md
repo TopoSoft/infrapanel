@@ -25,6 +25,8 @@ From the repository root, run `python3 -m http.server 4176 --bind 127.0.0.1`. Op
 - `services`: 1–300 objects with `id`, `group` (zone ID), `name`, `role`, `x`, `y`, `status` (`ok`, `warn`, or `unknown`), and optional `description` (EN/LV/RU). Managed views ignore the file status. Cards are 170 × 62 layout units.
 - `links`: up to 1200 unique `[sourceId, targetId, type]` triples where the service IDs differ and `type` is `traffic`, `data`, `telemetry`, or `membership`. Dashed membership links show project structure; moving indicators are decorative and do not represent measured traffic. Cross-zone membership links appear when a connected node is selected.
 - IDs use lowercase letters, digits, hyphens, and underscores, start with a letter or digit, and are at most 48 characters. IDs must be unique within their collection. Coordinates and dimensions are integers, and zones/cards must fit inside the canvas. Maximum file size is 512 KiB. Invalid imports leave the current map intact.
+- A service can include `secretLocations`, up to 12 plain-text pointers of at most 260 characters each, shown in its details. Use only a verified file or password-manager/Vault path. Never put secret values, ciphertext, credential-bearing URLs, or key files in this field or in sample data.
+- `secretDeployments` is an optional list of up to 24 delivery records. Each has a `source` path and `destination` (store, cluster, namespace and secret name where applicable), plus optional `server` and `namespace` for the **source**. Leave unverified source fields absent. A Vault KV mount is not a Vault namespace. Example: `{"source":"kv/example/web","destination":"Kubernetes Secret · example-cluster / example / web-runtime"}`.
 
 ## Run live monitoring
 
@@ -33,6 +35,8 @@ Python 3.11+ is required. Start the server with files from the separate inventor
 ```sh
 python3 monitor.py --topology /path/to/topology.json --probes /path/to/probes.json
 ```
+
+Add `--architecture /path/to/architecture.json` to open a separate architecture map by default, with a switch back to the full catalog. IDs shared by both views use the same probe result. Keep private maps and pointers in a separate private checkout. The app does not fetch or decrypt the referred files.
 
 Open `http://127.0.0.1:4180/`. This starts polling immediately and serves the private map on loopback. Managed status never uses a static `ok` value. Unconfigured nodes remain unknown. Selecting a node shows the last observed status, time, and, for direct HTTP checks, response code and latency. Under **Status history**, the most recent 20 transitions are shown; the API keeps up to 200 in memory, cleared when the process restarts. The browser updates every five seconds. The collector runs even when the browser is closed, as long as the process stays up. No notifications are sent.
 
