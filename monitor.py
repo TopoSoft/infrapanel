@@ -7,6 +7,7 @@ from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+from urllib.parse import urlsplit
 import threading
 import time
 from urllib.error import HTTPError, URLError
@@ -173,7 +174,26 @@ class Monitor:
             return list(reversed(self.events))
 
 
-def handler_for(topology, monitor, port, architecture=None):
+def handler_for(topology, monitor, port, architecture=None, *, demo=False, architecture_path=None):
+    last_architecture = architecture
+    last_mtime = None
+    refresh_lock = threading.Lock()
+
+    def architecture_payload():
+        nonlocal last_architecture, last_mtime
+        if architecture_path:
+            with refresh_lock:
+                try:
+                    stamp = Path(architecture_path).stat().st_mtime_ns
+                    if stamp != last_mtime:
+                        candidate = read_json(architecture_path)
+                        if candidate.get('version') != 1 or not isinstance(candidate.get('services'), list):
+                            raise ValueError('Invalid refresh')
+                        last_architecture, last_mtime = candidate, stamp
+                except (OSError, ValueError, AttributeError):
+                    pass
+        return last_architecture
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
@@ -182,13 +202,16 @@ def handler_for(topology, monitor, port, architecture=None):
             if self.headers.get('Host') not in {f'127.0.0.1:{port}', f'localhost:{port}'}:
                 self.send_error(403)
                 return
-            if self.path in ASSETS:
-                name, content_type = ASSETS[self.path]
+            path = urlsplit(self.path).path
+            if path in ASSETS:
+                name, content_type = ASSETS[path]
                 self.reply((ROOT / name).read_bytes(), content_type)
+            elif demo:
+                self.send_error(404)
             elif self.path == '/api/topology':
                 self.reply(json.dumps(topology).encode(), 'application/json')
             elif self.path == '/api/architecture' and architecture is not None:
-                self.reply(json.dumps(architecture).encode(), 'application/json')
+                self.reply(json.dumps(architecture_payload()).encode(), 'application/json')
             elif self.path == '/api/status':
                 self.reply(json.dumps(monitor.snapshot()).encode(), 'application/json')
             elif self.path == '/api/events':
@@ -214,13 +237,23 @@ def handler_for(topology, monitor, port, architecture=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--topology', required=True)
-    parser.add_argument('--probes', required=True)
+    parser.add_argument('--topology')
+    parser.add_argument('--probes')
+    parser.add_argument('--demo-only', action='store_true', help='Serve only bundled public sample assets, with no private API')
+    parser.add_argument('--reload-architecture', action='store_true', help='Read atomic architecture updates without restarting')
     parser.add_argument('--architecture', help='Optional topology for the default architecture view')
     parser.add_argument('--port', type=int, default=4180)
     args = parser.parse_args()
     if not 1024 <= args.port <= 65535:
         parser.error('port must be in the range 1024–65535')
+    if args.demo_only:
+        if args.topology or args.probes or args.architecture or args.reload_architecture:
+            parser.error('--demo-only cannot load private inventory')
+        with ThreadingHTTPServer(('127.0.0.1', args.port), handler_for(None, None, args.port, demo=True)) as server:
+            server.serve_forever()
+        return
+    if not args.topology or not args.probes or (args.reload_architecture and not args.architecture):
+        parser.error('Monitor requires --topology and --probes; reload also requires --architecture')
     try:
         topology = read_json(args.topology)
         architecture = read_json(args.architecture) if args.architecture else None
@@ -230,7 +263,8 @@ def main():
     except (OSError, ValueError, KeyError, TypeError):
         parser.error('Invalid topology/probe configuration. Check the manual and service IDs.')
     monitor = Monitor(interval, timeout, probes, feeds)
-    with ThreadingHTTPServer(('127.0.0.1', args.port), handler_for(topology, monitor, args.port, architecture)) as server:
+    with ThreadingHTTPServer(('127.0.0.1', args.port), handler_for(topology, monitor, args.port, architecture,
+                             architecture_path=args.architecture if args.reload_architecture else None)) as server:
         thread = threading.Thread(target=monitor.run, daemon=True)
         thread.start()
         print(f'InfraPanel at http://127.0.0.1:{args.port}/ ({len(probes)} HTTP checks, {len(feeds)} feeds)', flush=True)

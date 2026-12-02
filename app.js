@@ -2,6 +2,7 @@ import { cardW, cardH, types, maxFileSize, validateTopology, projectTopology } f
 import { copy, locales } from './i18n.js'
 
 const app = document.querySelector('#app')
+const demoOnly = new URLSearchParams(location.search).get('demo') === '1'
 let width, height, groups, services, links, byId, groupById
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const state = { locale: Math.max(0, locales.indexOf(document.documentElement.lang)), group: '', query: '', selected: '', paused: reducedMotion.matches, disabled: new Set(), zoom: 1, x: 0, y: 0 }
@@ -19,7 +20,11 @@ let baseTopology
 let selectedProject = ''
 let theme = 'overview', routeId = '', stepIndex = -1
 const projectRoutes = () => (baseTopology.routes || []).filter(r => (r.project || '') === selectedProject)
-const themeRoutes = () => projectRoutes().filter(r => theme !== 'storage' || r.category === 'storage')
+let scenario = 'current'
+const byTheme = () => projectRoutes().filter(r => theme === 'overview' || (theme === 'storage' ? r.category === 'storage' : theme === 'network' && r.category === 'general'))
+const themeRoutes = () => byTheme().filter(r => (r.scenario || 'current') === scenario)
+const themes = {overview:'overview', network:'networkView', placement:'placementView', storage:'storageView', secrets:'projectSecrets', monitoring:'projectMonitoring'}
+const themeLanes = {network:['dataFlows'], placement:['servers','services','pods','images'], storage:['storage'], secrets:['secrets'], monitoring:['monitoring']}
 let snapshot = null
 let events = []
 let offline = false
@@ -52,12 +57,36 @@ async function refreshMonitor() {
     offline = true
   }
   if (managed) updateStatus()
+  if (architectureTopology?.kubernetesObservedAt) {
+    try {
+      const next = await json('./api/architecture')
+      if (next.kubernetesObservedAt !== architectureTopology.kubernetesObservedAt) {
+        const previous = architectureTopology
+        architectureTopology = validateTopology(next)
+        if (baseTopology === previous) {
+          baseTopology = architectureTopology
+          if (selectedProject && !baseTopology.projects?.some(p => p.id === selectedProject)) {
+            selectedProject = ''
+            theme = 'overview'
+            scenario = 'current'
+            routeId = ''
+            stepIndex = -1
+          }
+          state.selected = ''
+          lastDetailTrigger = null
+          setGeometry()
+          renderShell()
+        }
+      }
+    } catch { /* Retain the last valid snapshot. Its timestamp determines staleness. */ }
+  }
   setTimeout(refreshMonitor, 5000)
 }
 
 function useTopology(topology, filename = '', live = false, projectId = '') {
   Object.assign(state, {group:'', query:'', selected:'', disabled:new Set(), zoom:1, x:0, y:0})
   theme = 'overview'
+  scenario = 'current'
   routeId = ''
   stepIndex = -1
   baseTopology = topology
@@ -72,8 +101,15 @@ function useTopology(topology, filename = '', live = false, projectId = '') {
 function setGeometry() {
   let topology = baseTopology
   let project = topology.projects?.find(item => item.id === selectedProject)
-  if (project && theme === 'storage') {
-    const included = new Set([...(project.lanes.storage || []), ...themeRoutes().flatMap(route => route.steps.flatMap(step => step.edge.slice(0, 2)))])
+  if (project && themeLanes[theme]) {
+    const included = new Set([...themeLanes[theme].flatMap(lane => project.lanes[lane] || []), ...themeRoutes().flatMap(route => route.steps.flatMap(step => step.edge.slice(0, 2)))])
+    if (['network','monitoring'].includes(theme)) {
+      const members = new Set(project.lanes.services || [])
+      for (const [from,to] of topology.links) {
+        if (included.has(from) && members.has(to)) included.add(to)
+        if (included.has(to) && members.has(from)) included.add(from)
+      }
+    }
     project = {...project, compact:true, lanes:Object.fromEntries(Object.entries(project.lanes).map(([lane, nodes]) => [lane, nodes.filter(id => included.has(id))]))}
   }
   if (topology.projects?.length) topology = projectTopology(topology, project, {
@@ -112,9 +148,10 @@ function renderShell() {
         <select aria-label="${t('language')}">${locales.map((l,i) => `<option value="${i}" ${state.locale === i ? 'selected' : ''}>${l.toUpperCase()}</option>`).join('')}</select>
       </div></header>
       <section class="headline"><div class="eyebrow">● &nbsp; ${workspace}</div><h1>${t(catalog ? 'inventory' : 'map')}</h1><p>${t(catalog ? 'catalogIntro' : 'intro')}</p></section>
+      ${baseTopology.kubernetesObservedAt ? '<p id="kubernetes-freshness"></p>' : ''}
       <div class="source-bar">
         ${architectureTopology ? `<button data-map="architecture" aria-pressed="${managed && baseTopology === architectureTopology}">${t('architecture')}</button><button data-map="inventory" aria-pressed="${managed && baseTopology === managedTopology}">${t('inventory')}</button>` : ''}
-        <button id="import" type="button">${t('import')}</button>
+        ${demoOnly ? '' : `<button id="import" type="button">${t('import')}</button><a href="?demo=1" target="_blank" rel="noopener">${t('demoMode')}</a>`}
         <input id="topology-file" type="file" accept=".json,application/json" hidden>
         <a href="./topology.example.json" download>${t('download')}</a>
         ${source ? `<button id="example" type="button">${t('restore')}</button><span class="filename">${esc(source)}</span>` : ''}
@@ -124,14 +161,14 @@ function renderShell() {
       ${catalog ? '<div id="project-catalog"></div>' : `<section class="stats ${managed ? 'live-stats' : ''}" aria-label="${t('services')}">
         ${[['services',services.length,'edge','◈'],['links',links.length,'app','⌁'],['ok',0,'data','✓'],['warn',0,'warning','!'],...(managed ? [['down',0,'danger','×'],['unchecked',0,'neutral','?']] : [])].map(([label,count,color,icon])=>`<div class="stat ${color}"><span class="stat-icon" aria-hidden="true">${icon}</span><div><span>${t(label)}</span><strong data-stat="${label}">${count}</strong></div></div>`).join('')}
       </section>
-      ${selectedProject || projectRoutes().length ? `<div class="source-bar"><button data-theme="overview" aria-pressed="${theme === 'overview'}">${t('overview')}</button><button data-theme="storage" aria-pressed="${theme === 'storage'}">${t('storageView')}</button></div><section id="routes" class="route-panel" aria-label="${t('routes')}"></section>` : ''}
+      ${selectedProject || projectRoutes().length ? `<div class="source-bar">${Object.entries(themes).filter(([id]) => selectedProject || ['overview','storage'].includes(id)).map(([id,label]) => `<button data-theme="${id}" aria-pressed="${theme === id}">${t(label)}</button>`).join('')}</div><section id="routes" class="route-panel" aria-label="${t('routes')}"></section>` : ''}
       <section class="map-panel" aria-label="${t('map')}">
         <div class="map-bar"><strong id="view-title"></strong><div class="legend">
           ${types.filter(type => links.some(link => link[2] === type)).map(type => `<button class="${type}" data-type="${type}"><i></i>${t(type)}</button>`).join('')}
           <button id="motion" ${links.length ? '' : 'hidden'}></button>
         </div></div>
         <div class="canvas">
-          <svg id="graph" viewBox="0 0 ${width} ${height}" aria-label="${t('map')}"><defs><clipPath id="node-text"><rect x="48" y="16" width="116" height="34"/></clipPath></defs><g id="scene"></g></svg>
+          <svg id="graph" viewBox="0 0 ${width} ${height}" aria-label="${t('map')}"><defs><clipPath id="node-text"><rect x="48" y="16" width="116" height="34"/></clipPath><marker id="route-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6 Z" style="fill:#a6e7ff;stroke:none;opacity:1"/></marker></defs><g id="scene"></g></svg>
           <p id="empty" role="status" hidden>${t('empty')}</p>
           <div class="zoom-controls"><button data-zoom="in" aria-label="${t('zoomIn')}" title="${t('zoomIn')}">+</button><button data-zoom="out" aria-label="${t('zoomOut')}" title="${t('zoomOut')}">−</button><button data-zoom="reset" aria-label="${t('reset')}" title="${t('reset')}">⛶</button></div>
           <aside id="details" aria-label="${t('detail')}" hidden></aside>
@@ -212,8 +249,9 @@ function updateView() {
   const panel = document.querySelector('#routes')
   if (panel) {
     const focused = document.activeElement?.dataset
-    panel.hidden = !routes.length && theme !== 'storage'
-    panel.innerHTML = `${routes.length ? `<strong>${t('routes')}</strong><div class="route-actions">${routes.map(r => `<button data-route="${r.id}" aria-pressed="${r.id === routeId}">${esc(r.title[state.locale])}</button>`).join('')}${route ? `<button data-route="">${t('allRoutes')}</button><button data-walk="start">${t('explainRoute')}</button>` : ''}</div><small>${t('routeNote')}</small>` : `<p>${t('noStorage')}</p>`}
+    const scenarios = ['current','planned','recovery'].filter(mode => mode === 'current' || byTheme().some(r => r.scenario === mode))
+    panel.hidden = !routes.length && theme !== 'storage' && scenarios.length === 1
+    panel.innerHTML = `${scenarios.length > 1 ? `<div class="route-actions">${scenarios.map(mode => `<button data-scenario="${mode}" aria-pressed="${scenario === mode}">${t(mode)}</button>`).join('')}</div>` : ''}${scenario !== 'current' ? `<p>${t('scenarioNote')}</p>` : ''}${routes.length ? `<strong>${t('routes')}</strong><div class="route-actions">${routes.map(r => `<button data-route="${r.id}" aria-pressed="${r.id === routeId}">${esc(r.title[state.locale])}</button>`).join('')}${route ? `<button data-route="">${t('allRoutes')}</button><button data-walk="start">${t('explainRoute')}</button>` : ''}</div><small>${t('routeNote')}</small>` : `<p>${t(theme === 'storage' ? 'noStorage' : 'noProjectEvidence')}</p>`}
       ${step ? `<p role="status">${stepIndex + 1}/${route.steps.length} · ${esc(step.text[state.locale])}</p><div class="route-actions"><button data-walk="prev" ${stepIndex === 0 ? 'disabled' : ''}>${t('previousStep')}</button><button data-walk="next" ${stepIndex + 1 === route.steps.length ? 'disabled' : ''}>${t('nextStep')}</button><button data-walk="end">${t('endWalk')}</button></div>` : ''}`
     if (focused && (focused.route !== undefined || focused.walk)) {
       const control = [...panel.querySelectorAll('button')].find(button => !button.disabled && (focused.walk ? button.dataset.walk === focused.walk : button.dataset.route === focused.route))
@@ -224,8 +262,14 @@ function updateView() {
   }
   const query = state.query.trim().toLocaleLowerCase()
   const visible = new Set(services.filter(n => !query || [n.name, n.role, ...(n.runtime || []), ...(n.secretLocations || []), ...(n.secretDeployments || []).flatMap(row => [row.source, row.destination, row.server || '', row.namespace || ''])].some(value=>value.toLocaleLowerCase().includes(query))).map(n=>n.id))
+  if (query) for (const candidate of routes) {
+    if ([...candidate.title, ...candidate.steps.flatMap(row => [row.label || '', ...row.text])].some(value => value.toLocaleLowerCase().includes(query))) {
+      for (const {edge:[from,to]} of candidate.steps) { visible.add(from); visible.add(to) }
+    }
+  }
   const active = new Set(services.filter(n => (route ? routeNodes.has(n.id) : visible.has(n.id) && (!state.group || n.group === state.group)) && (theme !== 'storage' || storageNodes.has(n.id))).map(n=>n.id))
-  document.querySelector('#view-title').textContent = theme === 'storage' ? t('storageView') : selectedProject ? byId.get(selectedProject).name : state.group ? groupById.get(state.group).label[state.locale] : t('all')
+  document.querySelector('#view-title').textContent = theme !== 'overview' ? t(themes[theme]) : selectedProject ? byId.get(selectedProject).name : state.group ? groupById.get(state.group).label[state.locale] : t('all')
+  document.querySelector('#empty').textContent = services.length ? t('empty') : t('noProjectEvidence')
   document.querySelector('#empty').hidden = active.size > 0
   document.querySelectorAll('[data-group]').forEach(b=>b.setAttribute('aria-pressed', b.dataset.group === state.group))
   document.querySelectorAll('[data-type]').forEach(b=>b.setAttribute('aria-pressed', !state.disabled.has(b.dataset.type)))
@@ -242,8 +286,8 @@ function updateView() {
       const a = byId.get(from), b = byId.get(to)
       const related = state.selected === from || state.selected === to
       if (!routeRow && type === 'membership' && a.group !== b.group && !related && !selectedProject) return ''
-      const path = pathBetween(a, b)
-      return `<g class="wire ${type} ${routeRow ? 'route-active' : ''} ${current ? 'route-step' : ''} ${route ? (!routeRow || (step && !current) ? 'muted' : '') : state.selected && !related ? 'muted' : ''}"><path id="wire-${i}" d="${path}"/><path class="signal phase-${i % 7}" pathLength="100" d="${path}"/>${routeRow?.label ? `<text class="route-label"><textPath href="#wire-${i}" startOffset="50%" text-anchor="middle">${esc(routeRow.label)}</textPath></text>` : ''}</g>`
+      const path = routeRow?.reverse ? pathBetween(b,a) : pathBetween(a,b)
+      return `<g class="wire ${type} ${routeRow ? 'route-active' : ''} ${current ? 'route-step' : ''} ${route ? (!routeRow || (step && !current) ? 'muted' : '') : state.selected && !related ? 'muted' : ''}"><path d="${path}" ${routeRow ? 'marker-end="url(#route-arrow)"' : ''}/><path class="signal phase-${i % 7}" pathLength="100" d="${path}"/>${routeRow?.label ? `<text class="route-label" x="${(a.x+b.x+cardW)/2}" y="${(a.y+b.y+cardH)/2-8}" text-anchor="middle">${esc(routeRow.label)}</text>` : ''}</g>`
     }).join('')}
     ${services.map(n=> {
       const included = active.has(n.id)
@@ -276,6 +320,12 @@ function renderDetails() {
 
 function updateStatus() {
   if (baseTopology.projectCatalog) return
+  const freshness = document.querySelector('#kubernetes-freshness')
+  if (freshness) {
+    const observed = new Date(baseTopology.kubernetesObservedAt)
+    const age = Date.now() - observed.getTime()
+    freshness.textContent = `${t(age > 15 * 60 * 1000 ? 'kubernetesStale' : 'kubernetesSnapshot')}: ${observed.toLocaleString(locales[state.locale])}`
+  }
   const counts = {ok:0,warn:0,down:0,unchecked:0}
   for (const node of services) {
     const status = serviceStatus(node)
@@ -375,11 +425,23 @@ app.addEventListener('click', event => {
     return
   }
   const themeButton = event.target.closest('[data-theme]')
+  const scenarioButton = event.target.closest('[data-scenario]')
+  if (scenarioButton) {
+    scenario = scenarioButton.dataset.scenario
+    routeId = themeRoutes()[0]?.id || ''
+    stepIndex = -1
+    state.selected = ''
+    setGeometry()
+    renderShell()
+    document.querySelector(`[data-scenario="${scenario}"]`)?.focus()
+    return
+  }
   const routeButton = event.target.closest('[data-route]')
   const walkButton = event.target.closest('[data-walk]')
   if (themeButton || routeButton || walkButton) {
     if (themeButton) {
       theme = themeButton.dataset.theme
+      scenario = 'current'
       routeId = ''
       stepIndex = -1
       Object.assign(state, {selected:'', group:'', x:0, y:0, zoom:1})
@@ -454,6 +516,12 @@ app.addEventListener('keydown', event => {
 app.addEventListener('input', event => {
   if (event.target.matches('input[type="search"]')) { state.query = event.target.value; state.selected = ''; updateView() }
 })
+document.addEventListener('keydown', event => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault()
+    document.querySelector('input[type="search"]')?.focus()
+  }
+})
 app.addEventListener('change', async event => {
   if (event.target.id === 'topology-file') {
     const file = event.target.files[0]
@@ -487,7 +555,7 @@ app.addEventListener('change', async event => {
 reducedMotion.addEventListener('change', event => { state.paused = event.matches; if (byId) updateView() })
 try {
   example = validateTopology(await json('./topology.example.json'))
-  const configured = await json('./api/topology', true)
+  const configured = demoOnly ? null : await json('./api/topology', true)
   if (configured !== null) managedTopology = validateTopology(configured)
   if (managedTopology) {
     const architecture = await json('./api/architecture', true)

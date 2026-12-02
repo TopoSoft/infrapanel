@@ -1,6 +1,15 @@
 export const locales = ['en', 'lv', 'ru']
 export const copy = {
   overview: ['Overview','Pārskats','Обзор'],
+  demoMode: ['Public sample','Publisks paraugs','Публичный пример'],
+  kubernetesSnapshot: ['Kubernetes snapshot','Kubernetes momentuzņēmums','Снимок Kubernetes'],
+  kubernetesStale: ['Stale Kubernetes snapshot','Novecojis Kubernetes momentuzņēmums','Снимок Kubernetes устарел'],
+  current: ['Current','Pašlaik','Сейчас'],
+  planned: ['Planned','Plānots','План'],
+  recovery: ['Recovery','Atjaunošana','Восстановление'],
+  scenarioNote: ['Hypothetical walkthrough only. Does not change the infrastructure or confirm readiness.','Tikai hipotētisks scenārijs. Tas nemaina infrastruktūru un neapstiprina gatavību.','Учебный сценарий: не меняет инфраструктуру и не подтверждает готовность.'],
+  networkView: ['Network and access','Tīkls un piekļuve','Сеть и доступ'],
+  placementView: ['Deployment placement','Izvietojums','Размещение'],
   storageView: ['Storage and backups','Krātuves un rezerves kopijas','Хранилища и бэкапы'],
   noStorage: ['No storage routes are documented for this project.','Šim projektam nav dokumentētu krātuves maršrutu.','Для этого проекта маршруты хранилищ пока не описаны.'],
   routes: ['Documented routes','Dokumentētie maršruti','Документированные маршруты'],

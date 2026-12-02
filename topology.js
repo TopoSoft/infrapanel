@@ -40,6 +40,7 @@ const fits = (item, width, height, outer) => size(item.x, 0, outer.width - width
 export function validateTopology(input) {
   const require = (condition, field) => { if (!condition) throw new Error(field) }
   require(input?.version === 1, 'version')
+  require(input.kubernetesObservedAt === undefined || (text(input.kubernetesObservedAt, 40) && Number.isFinite(Date.parse(input.kubernetesObservedAt))), 'kubernetesObservedAt')
   require(size(input.width, 240, 12000) && size(input.height, 180, 12000), 'width / height')
   require(Array.isArray(input.groups) && input.groups.length > 0 && input.groups.length <= 30, 'groups')
   require(Array.isArray(input.services) && input.services.length > 0 && input.services.length <= 800, 'services')
@@ -120,11 +121,13 @@ export function validateTopology(input) {
       const scope = scopes.get(route?.project)
       require(route && id(route.id) && !seen.has(route.id) && (scope || (!scopes.size && route.project === undefined))
         && ['general', 'storage'].includes(route.category) && localized(route.title, 100)
+        && (route.scenario === undefined || ['current','planned','recovery'].includes(route.scenario))
         && Array.isArray(route.steps) && route.steps.length > 0 && route.steps.length <= 20, field)
       seen.add(route.id)
       for (const step of route.steps) {
         require(step && Array.isArray(step.edge) && step.edge.length === 3 && step.edge.every(item => typeof item === 'string')
           && edges.has(step.edge.join(':')) && (!scope || step.edge.slice(0, 2).every(node => scope.has(node)))
+          && (step.reverse === undefined || (step.reverse === true && route.scenario === 'recovery'))
           && localized(step.text, 500) && (step.label === undefined || text(step.label, 80)), field)
       }
     }

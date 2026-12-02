@@ -90,6 +90,10 @@ with TemporaryDirectory() as work, ThreadingHTTPServer(('127.0.0.1', 0), Fixture
     architecture['routes'] = [{'id':'archive', 'project':'cdn', 'category':'storage', 'title':['Archive files'] * 3,
                                'steps':[{'edge':['workers','cache','data'], 'label':'Queue', 'text':['Read cache'] * 3},
                                         {'edge':['workers','storage','data'], 'label':'S3', 'text':['Write archive'] * 3}]}]
+    architecture['routes'].append({'id':'restore','project':'cdn','category':'storage','scenario':'recovery',
+                                   'title':['Restore archive'] * 3,'steps':[{'edge':['workers','storage','data'],
+                                                                             'reverse':True,'text':['Restore to sandbox'] * 3}]})
+    architecture['kubernetesObservedAt'] = '2000-01-01T00:00:00Z'
     architecture_file.write_text(json.dumps(architecture))
     config.write_text(json.dumps({'version':1, 'intervalSeconds':5, 'timeoutSeconds':1,
                                   'probes':{'cdn':{'url':root+'/health'}, 'users':{'url':root+'/redirect','expected':[302]}},
@@ -101,7 +105,7 @@ with TemporaryDirectory() as work, ThreadingHTTPServer(('127.0.0.1', 0), Fixture
     url = f'http://127.0.0.1:{port}'
     process = subprocess.Popen([sys.executable, str(ROOT/'monitor.py'), '--port', str(port),
                                 '--topology', str(catalog_file), '--probes', str(config),
-                                '--architecture', str(architecture_file)])
+                                '--architecture', str(architecture_file), '--reload-architecture'])
 
     def read(path):
         with urlopen(url + path, timeout=2) as response:
@@ -125,7 +129,12 @@ with TemporaryDirectory() as work, ThreadingHTTPServer(('127.0.0.1', 0), Fixture
             page.goto(url)
             expect(page.get_by_role('button', name='Architecture', exact=True)).to_have_attribute('aria-pressed', 'true')
             expect(page.get_by_role('button', name='Architecture clients')).to_be_visible()
+            expect(page.locator('#kubernetes-freshness')).to_contain_text('Stale Kubernetes snapshot')
             page.locator('[data-project="cdn"]').click()
+            page.get_by_role('button', name='Deployment placement').click()
+            expect(page.locator('#scene [data-node="workers"]')).to_have_count(1)
+            expect(page.locator('#scene [data-node="storage"]')).to_have_count(0)
+            page.get_by_role('button', name='Overview').click()
             expect(page.locator('[data-project="cdn"]')).to_have_attribute('aria-pressed', 'true')
             expect(page.locator('#scene .zone')).to_have_count(8)
             expect(page.locator('#scene .node')).to_have_count(5)
@@ -150,11 +159,23 @@ with TemporaryDirectory() as work, ThreadingHTTPServer(('127.0.0.1', 0), Fixture
             expect(page.get_by_role('status').filter(has_text='Read cache')).to_be_visible()
             page.get_by_role('button', name='End walkthrough').click()
             expect(page.locator('#scene .wire.route-step')).to_have_count(0)
+            page.get_by_role('button', name='Recovery', exact=True).click()
+            expect(page.get_by_role('button', name='Archive files')).to_have_count(0)
+            expect(page.get_by_role('button', name='Restore archive')).to_have_attribute('aria-pressed', 'true')
+            page.get_by_role('button', name='Explain step by step').click()
+            expect(page.get_by_role('status').filter(has_text='Restore to sandbox')).to_be_visible()
             expect(page.locator('#scene [data-node="api"]')).to_have_count(0)
             page.locator('[data-project="api"]').click()
             expect(page.get_by_role('button', name='Archive files')).to_have_count(0)
             expect(page.locator('#scene .node')).to_have_count(1)
             expect(page.locator('#scene .wire')).to_have_count(0)
+            architecture['kubernetesObservedAt'] = '2026-01-01T00:00:00Z'
+            updated = architecture_file.with_suffix('.tmp')
+            updated.write_text(json.dumps(architecture))
+            updated.replace(architecture_file)
+            wait_for(lambda: read('/api/architecture')['kubernetesObservedAt'] == architecture['kubernetesObservedAt'])
+            expect(page.locator('#kubernetes-freshness')).to_contain_text('2026', timeout=10000)
+            expect(page.locator('[data-project="api"]')).to_have_attribute('aria-pressed','true')
             page.locator('[data-project=""]').click()
             expect(page.locator('#scene .node')).to_have_count(12)
             page.get_by_role('button', name='Project catalog').click()

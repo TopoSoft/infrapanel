@@ -6,6 +6,9 @@ From the repository root, run `python3 -m http.server 4176 --bind 127.0.0.1`. Op
 
 ## Explore
 
+- Pick a project to open Overview, Network and access, Deployment placement, Storage and backups, Secrets or Monitoring. Only the project's explicit resources and links are included. `Ctrl+K` focuses search, which matches route text and technical document pointers in node details as well as node text.
+- **Public sample** shows bundled fictional data and does not request private APIs. It is not a security boundary on a private server. Use `python3 monitor.py --demo-only --port 4181` for an independent sample-only server, which refuses all private inventory options and returns 404 for private APIs.
+
 - Select a zone to emphasize it and its direct connections. Use the search box to match service names or roles within the current zone.
 - Select a node (or focus it and press Enter) for its status and incoming/outgoing dependencies. Select a dependency to open its details. Close with Escape.
 - Drag the canvas to pan. Scroll over the map or use +/− to zoom. Fit map restores the overview.
@@ -31,6 +34,8 @@ From the repository root, run `python3 -m http.server 4176 --bind 127.0.0.1`. Op
 - Optional `projectCatalog` in the catalog topology replaces its graph with a hierarchy of cards. Each card has `id`, `name`, `status` (`deployed`, `notDeployed`, or `unverified`), and a `remotes` object mapping names such as `origin` to credential-free HTTPS or `git@host:path` addresses. Add `description`, `purpose`, and `aliases` for details and search. `parent` references another catalog ID; missing parents and cycles are invalid. Use `kind: "group"` with empty `remotes` for a collection without its own repository. A catalog ID need not be a node ID. Keep non-deployed projects out of the architecture file.
 
 Optional `routes` contains up to 120 named walkthroughs. Each record has an `id`, localized `title` (`[EN, LV, RU]`), category `general` or `storage`, and 1–20 `steps`. Use `project` for a project-scoped topology and omit it for a demo without projects. A step has an exact existing `edge` triple, localized `text`, and optional plain-text `label`. Both endpoints must belong to the owning project. Choose a route to isolate it; use **Explain step by step** then **Previous step** or **Next step**. Storage and backups presents the scoped storage cards and route endpoints. The animation illustrates configuration, not measured traffic.
+
+A route may declare `scenario: "planned"` or `scenario: "recovery"` to be listed separately from current routes. Recovery can set `reverse: true` on a step. Scenarios do not change the infrastructure or confirm readiness. An architecture with `kubernetesObservedAt` displays that timestamp, warns after 15 minutes, and reloads a changed snapshot if the monitor starts with `--reload-architecture`.
 
 ## Run live monitoring
 
