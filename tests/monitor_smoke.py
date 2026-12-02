@@ -87,6 +87,8 @@ with TemporaryDirectory() as work, ThreadingHTTPServer(('127.0.0.1', 0), Fixture
     architecture['projects'] = [{'id': 'cdn', 'lanes': {'services': ['cdn'], 'dataFlows': ['users'], 'pods': ['workers'],
                                                       'images': ['cache'], 'storage': ['storage']}},
                                 {'id': 'api', 'lanes': {'services': ['api']}}]
+    architecture['routes'] = [{'id':'archive', 'project':'cdn', 'category':'storage', 'title':['Archive files'] * 3,
+                               'steps':[{'edge':['workers','storage','data'], 'label':'S3', 'text':['Write archive'] * 3}]}]
     architecture_file.write_text(json.dumps(architecture))
     config.write_text(json.dumps({'version':1, 'intervalSeconds':5, 'timeoutSeconds':1,
                                   'probes':{'cdn':{'url':root+'/health'}, 'users':{'url':root+'/redirect','expected':[302]}},
@@ -133,9 +135,16 @@ with TemporaryDirectory() as work, ThreadingHTTPServer(('127.0.0.1', 0), Fixture
             expect(page.locator('#details')).to_contain_text('Node: example-worker')
             expect(page.locator('#details [data-related="cache"]')).to_have_count(1)
             expect(page.locator('#details [data-related="storage"]')).to_have_count(1)
+            page.get_by_role('button', name='Storage and backups').click()
+            page.get_by_role('button', name='Archive files').click()
+            expect(page.locator('#scene .wire.route-active')).to_have_count(1)
+            page.get_by_role('button', name='Explain step by step').click()
+            expect(page.get_by_role('status').filter(has_text='Write archive')).to_be_visible()
+            expect(page.locator('#scene .wire.route-step')).to_have_count(1)
             expect(page.locator('#scene [data-node="api"]')).to_have_count(0)
             expect(page.locator('#scene [data-zone="secrets"]')).to_contain_text('No verified entries')
             page.locator('[data-project="api"]').click()
+            expect(page.get_by_role('button', name='Archive files')).to_have_count(0)
             expect(page.locator('#scene .node')).to_have_count(1)
             expect(page.locator('#scene .wire')).to_have_count(0)
             page.locator('[data-project=""]').click()
