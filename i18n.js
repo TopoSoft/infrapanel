@@ -1,5 +1,15 @@
 export const locales = ['en', 'lv', 'ru']
 export const copy = {
+  overview: ['Overview','Pārskats','Обзор'],
+  storageView: ['Storage and backups','Krātuves un rezerves kopijas','Хранилища и бэкапы'],
+  noStorage: ['No storage routes are documented for this project.','Šim projektam nav dokumentētu krātuves maršrutu.','Для этого проекта маршруты хранилищ пока не описаны.'],
+  routes: ['Documented routes','Dokumentētie maršruti','Документированные маршруты'],
+  routeNote: ['Animation illustrates the configured path, not measured traffic.','Animācija ilustrē konfigurēto ceļu, nevis mērīto datplūsmu.','Анимация показывает настроенный путь, а не измеренный трафик.'],
+  explainRoute: ['Explain step by step','Izskaidrot pa soļiem','Объяснить по шагам'],
+  previousStep: ['Previous step','Iepriekšējais solis','Предыдущий шаг'],
+  nextStep: ['Next step','Nākamais solis','Следующий шаг'],
+  endWalk: ['End walkthrough','Beigt pamācību','Завершить объяснение'],
+  allRoutes: ['Clear route selection','Notīrīt maršruta izvēli','Снять выделение маршрута'],
   workspace: ['DEMO WORKSPACE','DEMO DARBVIETA','ДЕМО-ПРОСТРАНСТВО'],
   localWorkspace: ['LOCAL WORKSPACE','LOKĀLĀ DARBVIETA','ЛОКАЛЬНОЕ ПРОСТРАНСТВО'],
   topology: ['TOPOLOGY','TOPOLOĢIJA','ТОПОЛОГИЯ'],

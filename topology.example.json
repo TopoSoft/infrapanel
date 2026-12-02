@@ -22,6 +22,10 @@
     {"id":"logs","group":"ops","name":"Log collector","role":"Central logging","x":850,"y":226,"status":"ok"},
     {"id":"alerts","group":"ops","name":"Alert manager","role":"Notifications","x":850,"y":365,"status":"ok"}
   ],
+  "routes": [{"id":"demo-archive","category":"storage","title":["Archive exports","Arhivēt eksportus","Архивирование выгрузок"],"steps":[
+    {"edge":["api","workers","data"],"label":"Queue","text":["The demo API queues an export.","Demonstrācijas API ievieto eksportu rindā.","Демо-API ставит выгрузку в очередь."]},
+    {"edge":["workers","storage","data"],"label":"S3","text":["The worker writes the export to object storage.","Darbinieks saglabā eksportu objektu krātuvē.","Воркер сохраняет выгрузку в объектное хранилище."]}
+  ]}],
   "links": [
     ["users","cdn","traffic"], ["cdn","gateway","traffic"], ["gateway","api","traffic"],
     ["cdn","web","traffic"], ["web","api","traffic"], ["api","db","data"], ["api","cache","data"],

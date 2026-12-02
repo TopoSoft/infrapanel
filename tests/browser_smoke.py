@@ -75,6 +75,7 @@ with sync_playwright() as playwright:
     sample['services'][0]['name'] = 'Private <sample> service'
     sample['width'] = 1100
     sample['links'] = [['users', 'cdn', 'membership']]
+    sample.pop('routes', None)
     def open_json(data):
         with page.expect_file_chooser() as picker:
             page.get_by_role('button', name='Open topology JSON').click()

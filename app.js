@@ -17,6 +17,9 @@ let importSequence = 0
 let managed = false
 let baseTopology
 let selectedProject = ''
+let theme = 'overview', routeId = '', stepIndex = -1
+const projectRoutes = () => (baseTopology.routes || []).filter(r => (r.project || '') === selectedProject)
+const themeRoutes = () => projectRoutes().filter(r => theme !== 'storage' || r.category === 'storage')
 let snapshot = null
 let events = []
 let offline = false
@@ -53,14 +56,31 @@ async function refreshMonitor() {
 }
 
 function useTopology(topology, filename = '', live = false, projectId = '') {
+  Object.assign(state, {group:'', query:'', selected:'', disabled:new Set(), zoom:1, x:0, y:0})
+  theme = 'overview'
+  routeId = ''
+  stepIndex = -1
   baseTopology = topology
   selectedProject = projectId
-  if (topology.projects?.length) topology = projectTopology(topology, topology.projects.find(project => project.id === projectId), {
+  managed = live
+  source = filename
+  lastDetailTrigger = null
+  setGeometry()
+  renderShell()
+}
+
+function setGeometry() {
+  let topology = baseTopology
+  let project = topology.projects?.find(item => item.id === selectedProject)
+  if (project && theme === 'storage') {
+    const included = new Set([...(project.lanes.storage || []), ...themeRoutes().flatMap(route => route.steps.flatMap(step => step.edge.slice(0, 2)))])
+    project = {...project, compact:true, lanes:Object.fromEntries(Object.entries(project.lanes).map(([lane, nodes]) => [lane, nodes.filter(id => included.has(id))]))}
+  }
+  if (topology.projects?.length) topology = projectTopology(topology, project, {
     servers:copy.projectServers, secrets:copy.projectSecrets, services:copy.services,
     dataFlows:copy.projectDataFlows, monitoring:copy.projectMonitoring,
     pods:copy.projectPods, images:copy.projectImages, storage:copy.projectStorage,
   })
-  managed = live
   width = topology.width
   height = topology.height
   groups = topology.groups
@@ -68,10 +88,6 @@ function useTopology(topology, filename = '', live = false, projectId = '') {
   links = topology.links
   byId = new Map(services.map(service => [service.id, service]))
   groupById = new Map(groups.map(group => [group.id, group]))
-  source = filename
-  lastDetailTrigger = null
-  Object.assign(state, { group: '', query: '', selected: '', disabled: new Set(), zoom: 1, x: 0, y: 0 })
-  renderShell()
 }
 
 function renderShell() {
@@ -108,6 +124,7 @@ function renderShell() {
       ${catalog ? '<div id="project-catalog"></div>' : `<section class="stats ${managed ? 'live-stats' : ''}" aria-label="${t('services')}">
         ${[['services',services.length,'edge','◈'],['links',links.length,'app','⌁'],['ok',0,'data','✓'],['warn',0,'warning','!'],...(managed ? [['down',0,'danger','×'],['unchecked',0,'neutral','?']] : [])].map(([label,count,color,icon])=>`<div class="stat ${color}"><span class="stat-icon" aria-hidden="true">${icon}</span><div><span>${t(label)}</span><strong data-stat="${label}">${count}</strong></div></div>`).join('')}
       </section>
+      ${selectedProject || projectRoutes().length ? `<div class="source-bar"><button data-theme="overview" aria-pressed="${theme === 'overview'}">${t('overview')}</button><button data-theme="storage" aria-pressed="${theme === 'storage'}">${t('storageView')}</button></div><section id="routes" class="route-panel" aria-label="${t('routes')}"></section>` : ''}
       <section class="map-panel" aria-label="${t('map')}">
         <div class="map-bar"><strong id="view-title"></strong><div class="legend">
           ${types.filter(type => links.some(link => link[2] === type)).map(type => `<button class="${type}" data-type="${type}"><i></i>${t(type)}</button>`).join('')}
@@ -185,10 +202,30 @@ function pathBetween(a, b) {
 
 function updateView() {
   if (baseTopology.projectCatalog) { renderCatalog(); return }
+  const routes = themeRoutes()
+  const route = routes.find(item => item.id === routeId)
+  const step = route?.steps[stepIndex]
+  const routeEdges = new Map((route?.steps || []).map(row => [row.edge.join(':'), row]))
+  const routeNodes = new Set((step ? [step] : route?.steps || []).flatMap(row => row.edge.slice(0, 2)))
+  const storageNodes = new Set(routes.flatMap(r => r.steps.flatMap(row => row.edge.slice(0, 2))))
+  services.filter(n => n.group === 'storage').forEach(n => storageNodes.add(n.id))
+  const panel = document.querySelector('#routes')
+  if (panel) {
+    const focused = document.activeElement?.dataset
+    panel.hidden = !routes.length && theme !== 'storage'
+    panel.innerHTML = `${routes.length ? `<strong>${t('routes')}</strong><div class="route-actions">${routes.map(r => `<button data-route="${r.id}" aria-pressed="${r.id === routeId}">${esc(r.title[state.locale])}</button>`).join('')}${route ? `<button data-route="">${t('allRoutes')}</button><button data-walk="start">${t('explainRoute')}</button>` : ''}</div><small>${t('routeNote')}</small>` : `<p>${t('noStorage')}</p>`}
+      ${step ? `<p role="status">${stepIndex + 1}/${route.steps.length} · ${esc(step.text[state.locale])}</p><div class="route-actions"><button data-walk="prev" ${stepIndex === 0 ? 'disabled' : ''}>${t('previousStep')}</button><button data-walk="next" ${stepIndex + 1 === route.steps.length ? 'disabled' : ''}>${t('nextStep')}</button><button data-walk="end">${t('endWalk')}</button></div>` : ''}`
+    if (focused && (focused.route !== undefined || focused.walk)) {
+      const control = [...panel.querySelectorAll('button')].find(button => !button.disabled && (focused.walk ? button.dataset.walk === focused.walk : button.dataset.route === focused.route))
+      const fallback = step ? panel.querySelector('[data-walk]:not(:disabled):not([data-walk="start"])') : panel.querySelector('button:not(:disabled)')
+      const target = focused.walk === 'start' && step ? fallback : control || fallback
+      target?.focus({preventScroll:true})
+    }
+  }
   const query = state.query.trim().toLocaleLowerCase()
   const visible = new Set(services.filter(n => !query || [n.name, n.role, ...(n.runtime || []), ...(n.secretLocations || []), ...(n.secretDeployments || []).flatMap(row => [row.source, row.destination, row.server || '', row.namespace || ''])].some(value=>value.toLocaleLowerCase().includes(query))).map(n=>n.id))
-  const active = new Set(services.filter(n => visible.has(n.id) && (!state.group || n.group === state.group)).map(n=>n.id))
-  document.querySelector('#view-title').textContent = selectedProject ? byId.get(selectedProject).name : state.group ? groupById.get(state.group).label[state.locale] : t('all')
+  const active = new Set(services.filter(n => (route ? routeNodes.has(n.id) : visible.has(n.id) && (!state.group || n.group === state.group)) && (theme !== 'storage' || storageNodes.has(n.id))).map(n=>n.id))
+  document.querySelector('#view-title').textContent = theme === 'storage' ? t('storageView') : selectedProject ? byId.get(selectedProject).name : state.group ? groupById.get(state.group).label[state.locale] : t('all')
   document.querySelector('#empty').hidden = active.size > 0
   document.querySelectorAll('[data-group]').forEach(b=>b.setAttribute('aria-pressed', b.dataset.group === state.group))
   document.querySelectorAll('[data-type]').forEach(b=>b.setAttribute('aria-pressed', !state.disabled.has(b.dataset.type)))
@@ -198,12 +235,15 @@ function updateView() {
   document.querySelector('#scene').innerHTML = `
     ${groups.map(g=>`<g class="zone ${g.color} ${state.group && state.group !== g.id ? 'muted' : ''}" data-zone="${g.id}" transform="translate(${g.x} ${g.y})"><rect width="${g.width}" height="${g.height}" rx="13"/><title>${esc(g.label[state.locale])}</title><svg x="17" y="18" width="${g.width - 30}" height="24"><text y="16">${esc(g.icon)} &nbsp; ${esc(g.label[state.locale].toLocaleUpperCase())}</text></svg>${selectedProject && !services.some(node=>node.group===g.id) ? `<text class="unverified-lane" x="22" y="70">${t('noProjectEvidence')}</text>` : ''}</g>`).join('')}
     ${links.map(([from,to,type],i)=> {
-      if (state.disabled.has(type) || (!active.has(from) && !active.has(to))) return ''
+      const key = [from,to,type].join(':')
+      const routeRow = routeEdges.get(key)
+      const current = step?.edge.join(':') === key
+      if (!routeRow && (state.disabled.has(type) || (!active.has(from) && !active.has(to)) || (theme === 'storage' && (!storageNodes.has(from) || !storageNodes.has(to))))) return ''
       const a = byId.get(from), b = byId.get(to)
       const related = state.selected === from || state.selected === to
-      if (type === 'membership' && a.group !== b.group && !related && !selectedProject) return ''
+      if (!routeRow && type === 'membership' && a.group !== b.group && !related && !selectedProject) return ''
       const path = pathBetween(a, b)
-      return `<g class="wire ${type} ${state.selected && !related ? 'muted' : ''}"><path d="${path}"/><path class="signal phase-${i % 7}" pathLength="100" d="${path}"/></g>`
+      return `<g class="wire ${type} ${routeRow ? 'route-active' : ''} ${current ? 'route-step' : ''} ${route ? (!routeRow || (step && !current) ? 'muted' : '') : state.selected && !related ? 'muted' : ''}"><path id="wire-${i}" d="${path}"/><path class="signal phase-${i % 7}" pathLength="100" d="${path}"/>${routeRow?.label ? `<text class="route-label"><textPath href="#wire-${i}" startOffset="50%" text-anchor="middle">${esc(routeRow.label)}</textPath></text>` : ''}</g>`
     }).join('')}
     ${services.map(n=> {
       const included = active.has(n.id)
@@ -332,6 +372,33 @@ app.addEventListener('click', event => {
     importSequence++
     useTopology(map.dataset.map === 'architecture' ? architectureTopology : managedTopology, '', true)
     document.querySelector(`[data-map="${map.dataset.map}"]`).focus()
+    return
+  }
+  const themeButton = event.target.closest('[data-theme]')
+  const routeButton = event.target.closest('[data-route]')
+  const walkButton = event.target.closest('[data-walk]')
+  if (themeButton || routeButton || walkButton) {
+    if (themeButton) {
+      theme = themeButton.dataset.theme
+      routeId = ''
+      stepIndex = -1
+      Object.assign(state, {selected:'', group:'', x:0, y:0, zoom:1})
+      lastDetailTrigger = null
+      setGeometry()
+      renderShell()
+      document.querySelector(`[data-theme="${theme}"]`).focus()
+      return
+    } else if (routeButton) {
+      routeId = routeButton.dataset.route
+      stepIndex = -1
+    } else {
+      const route = themeRoutes().find(row => row.id === routeId)
+      if (!route) return
+      stepIndex = ({start:0, end:-1, prev:Math.max(0, stepIndex - 1), next:Math.min(route.steps.length - 1, stepIndex + 1)})[walkButton.dataset.walk]
+    }
+    state.selected = ''
+    lastDetailTrigger = null
+    updateView()
     return
   }
   if (event.target.closest('#import')) document.querySelector('#topology-file').click()

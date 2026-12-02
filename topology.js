@@ -20,14 +20,14 @@ export function projectTopology(topology, project, labels) {
   let y = 12
   projectLanes.forEach((lane, index) => {
     const members = project ? project.lanes[lane] || [] : [...nodes.keys()].filter(id => (categories.get(id) || 'services') === lane)
-    if (!members.length && ['pods', 'images', 'storage'].includes(lane)) return
+    if (!members.length && (project?.compact || ['pods', 'images', 'storage'].includes(lane))) return
     const height = 60 + Math.max(1, Math.ceil(members.length / columns)) * 84
     groups.push({id:lane, label:labels[lane], icon:['▤','◈','◇','⬡','▣','▱','⌁','⌗'][index], color:['ops','app','edge','edge','app','data','data','ops'][index], x:12, y, width:width-24, height})
     members.forEach((id, i) => services.push({...nodes.get(id), group:lane, x:32 + i % columns * 198, y:y + 52 + Math.floor(i / columns) * 84}))
     y += height + 12
   })
   const ids = new Set(services.map(node => node.id))
-  return {width, height:y, groups, services, links:topology.links.filter(([from,to]) => ids.has(from) && ids.has(to))}
+  return {width, height:Math.max(180,y), groups, services, links:topology.links.filter(([from,to]) => ids.has(from) && ids.has(to))}
 }
 
 const colors = ['edge', 'app', 'data', 'ops']
@@ -108,6 +108,24 @@ export function validateTopology(input) {
       for (let cursor = project.id; cursor !== undefined; cursor = seen.get(cursor)) {
         require(seen.has(cursor) && !visited.has(cursor), `projectCatalog parent chain for ${project.id}`)
         visited.add(cursor)
+      }
+    }
+  }
+  if (input.routes !== undefined) {
+    require(Array.isArray(input.routes) && input.routes.length <= 120, 'routes')
+    const scopes = new Map((input.projects || []).map(p => [p.id, new Set(Object.values(p.lanes).flat())]))
+    const seen = new Set()
+    for (const [i, route] of input.routes.entries()) {
+      const field = `routes[${i}]`
+      const scope = scopes.get(route?.project)
+      require(route && id(route.id) && !seen.has(route.id) && (scope || (!scopes.size && route.project === undefined))
+        && ['general', 'storage'].includes(route.category) && localized(route.title, 100)
+        && Array.isArray(route.steps) && route.steps.length > 0 && route.steps.length <= 20, field)
+      seen.add(route.id)
+      for (const step of route.steps) {
+        require(step && Array.isArray(step.edge) && step.edge.length === 3 && step.edge.every(item => typeof item === 'string')
+          && edges.has(step.edge.join(':')) && (!scope || step.edge.slice(0, 2).every(node => scope.has(node)))
+          && localized(step.text, 500) && (step.label === undefined || text(step.label, 80)), field)
       }
     }
   }
