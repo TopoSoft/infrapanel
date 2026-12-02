@@ -1,4 +1,4 @@
-import { cardW, cardH, types, maxFileSize, validateTopology } from './topology.js'
+import { cardW, cardH, types, maxFileSize, validateTopology, projectTopology } from './topology.js'
 import { copy, locales } from './i18n.js'
 
 const app = document.querySelector('#app')
@@ -15,6 +15,8 @@ let architectureTopology = null
 let source = ''
 let importSequence = 0
 let managed = false
+let baseTopology
+let selectedProject = ''
 let snapshot = null
 let events = []
 let offline = false
@@ -23,7 +25,7 @@ const statusClass = status => ({ok:'data', warn:'warning', down:'danger'})[statu
 
 function serviceStatus(node) {
   if (!managed) return node.status
-  const result = snapshot?.services?.[node.id]
+  const result = snapshot?.services?.[node.statusSource ?? node.id]
   if (offline) return snapshot && !result ? 'unknown' : 'stale'
   return liveStates.includes(result?.state) ? result.state : snapshot ? 'unknown' : 'pending'
 }
@@ -50,7 +52,13 @@ async function refreshMonitor() {
   setTimeout(refreshMonitor, 5000)
 }
 
-function useTopology(topology, filename = '', live = false) {
+function useTopology(topology, filename = '', live = false, projectId = '') {
+  baseTopology = topology
+  selectedProject = projectId
+  if (topology.projects?.length) topology = projectTopology(topology, topology.projects.find(project => project.id === projectId), {
+    servers:copy.projectServers, secrets:copy.projectSecrets, services:copy.services,
+    dataFlows:copy.projectDataFlows, monitoring:copy.projectMonitoring,
+  })
   managed = live
   width = topology.width
   height = topology.height
@@ -68,12 +76,15 @@ function useTopology(topology, filename = '', live = false) {
 function renderShell() {
   document.documentElement.lang = locales[state.locale]
   const workspace = t(managed ? 'live' : source ? 'localWorkspace' : 'workspace')
+  const projects = baseTopology.projects
+  const names = projects && new Map(baseTopology.services.map(node => [node.id,node.name]))
   app.innerHTML = `
     <aside class="sidebar">
       <div class="brand"><div class="mark" aria-hidden="true">⌬</div><div>InfraPanel<small>${workspace}</small></div></div>
-      <nav aria-label="${t('views')}"><div class="eyebrow">${t('views')}</div>
-        <button data-group=""><span class="nav-icon">◈</span>${t('all')}<b>${services.length}</b></button>
-        ${groups.map(g => `<button data-group="${g.id}"><span class="nav-icon ${g.color}">${esc(g.icon)}</span><span class="nav-label">${esc(g.label[state.locale])}</span><b>${services.filter(n => n.group === g.id).length}</b></button>`).join('')}
+      <nav ${projects ? 'class="project-nav"' : ''} aria-label="${t('views')}"><div class="eyebrow">${t('views')}</div>
+        ${projects ? `<button data-project="" aria-pressed="${!selectedProject}"><span class="nav-icon">◈</span>${t('all')}<b>${baseTopology.services.length}</b></button>
+        ${projects.map(project => `<button data-project="${project.id}" aria-pressed="${selectedProject === project.id}"><span class="nav-icon">◇</span><span class="nav-label">${esc(names.get(project.id))}</span></button>`).join('')}` : `<button data-group=""><span class="nav-icon">◈</span>${t('all')}<b>${services.length}</b></button>
+        ${groups.map(g => `<button data-group="${g.id}"><span class="nav-icon ${g.color}">${esc(g.icon)}</span><span class="nav-label">${esc(g.label[state.locale])}</span><b>${services.filter(n => n.group === g.id).length}</b></button>`).join('')}`}
       </nav>
       <div class="side-foot"><i></i>${t(managed ? 'live' : source ? 'imported' : 'demo')}</div>
     </aside>
@@ -84,7 +95,7 @@ function renderShell() {
       </div></header>
       <section class="headline"><div class="eyebrow">● &nbsp; ${workspace}</div><h1>${t('map')}</h1><p>${t('intro')}</p></section>
       <div class="source-bar">
-        ${architectureTopology ? `<button data-map="architecture" aria-pressed="${managed && groups === architectureTopology.groups}">${t('architecture')}</button><button data-map="inventory" aria-pressed="${managed && groups === managedTopology.groups}">${t('inventory')}</button>` : ''}
+        ${architectureTopology ? `<button data-map="architecture" aria-pressed="${managed && baseTopology === architectureTopology}">${t('architecture')}</button><button data-map="inventory" aria-pressed="${managed && baseTopology === managedTopology}">${t('inventory')}</button>` : ''}
         <button id="import" type="button">${t('import')}</button>
         <input id="topology-file" type="file" accept=".json,application/json" hidden>
         <a href="./topology.example.json" download>${t('download')}</a>
@@ -141,7 +152,7 @@ function updateView() {
   const query = state.query.trim().toLocaleLowerCase()
   const visible = new Set(services.filter(n => !query || [n.name, n.role, ...(n.secretLocations || []), ...(n.secretDeployments || []).flatMap(row => [row.source, row.destination, row.server || '', row.namespace || ''])].some(value=>value.toLocaleLowerCase().includes(query))).map(n=>n.id))
   const active = new Set(services.filter(n => visible.has(n.id) && (!state.group || n.group === state.group)).map(n=>n.id))
-  document.querySelector('#view-title').textContent = state.group ? groupById.get(state.group).label[state.locale] : t('all')
+  document.querySelector('#view-title').textContent = selectedProject ? byId.get(selectedProject).name : state.group ? groupById.get(state.group).label[state.locale] : t('all')
   document.querySelector('#empty').hidden = active.size > 0
   document.querySelectorAll('[data-group]').forEach(b=>b.setAttribute('aria-pressed', b.dataset.group === state.group))
   document.querySelectorAll('[data-type]').forEach(b=>b.setAttribute('aria-pressed', !state.disabled.has(b.dataset.type)))
@@ -149,12 +160,12 @@ function updateView() {
   motion.textContent = t(state.paused ? 'play' : 'pause')
   motion.setAttribute('aria-pressed', state.paused)
   document.querySelector('#scene').innerHTML = `
-    ${groups.map(g=>`<g class="zone ${g.color} ${state.group && state.group !== g.id ? 'muted' : ''}" transform="translate(${g.x} ${g.y})"><rect width="${g.width}" height="${g.height}" rx="13"/><title>${esc(g.label[state.locale])}</title><svg x="17" y="18" width="${g.width - 30}" height="24"><text y="16">${esc(g.icon)} &nbsp; ${esc(g.label[state.locale].toLocaleUpperCase())}</text></svg></g>`).join('')}
+    ${groups.map(g=>`<g class="zone ${g.color} ${state.group && state.group !== g.id ? 'muted' : ''}" data-zone="${g.id}" transform="translate(${g.x} ${g.y})"><rect width="${g.width}" height="${g.height}" rx="13"/><title>${esc(g.label[state.locale])}</title><svg x="17" y="18" width="${g.width - 30}" height="24"><text y="16">${esc(g.icon)} &nbsp; ${esc(g.label[state.locale].toLocaleUpperCase())}</text></svg>${selectedProject && !services.some(node=>node.group===g.id) ? `<text class="unverified-lane" x="22" y="70">${t('noProjectEvidence')}</text>` : ''}</g>`).join('')}
     ${links.map(([from,to,type],i)=> {
       if (state.disabled.has(type) || (!active.has(from) && !active.has(to))) return ''
       const a = byId.get(from), b = byId.get(to)
       const related = state.selected === from || state.selected === to
-      if (type === 'membership' && a.group !== b.group && !related) return ''
+      if (type === 'membership' && a.group !== b.group && !related && !selectedProject) return ''
       const path = pathBetween(a, b)
       return `<g class="wire ${type} ${state.selected && !related ? 'muted' : ''}"><path d="${path}"/><path class="signal phase-${i % 7}" pathLength="100" d="${path}"/></g>`
     }).join('')}
@@ -208,7 +219,7 @@ function updateStatus() {
     badge.className = `badge ${statusClass(status)}`
     badge.textContent = `● ${t(status)}`
     const info = document.querySelector('#probe-info')
-    const result = snapshot?.services?.[node.id]
+    const result = snapshot?.services?.[node.statusSource ?? node.id]
     if (info) info.textContent = result?.checkedAt ? `${t('lastCheck')}: ${new Date(result.checkedAt).toLocaleString(locales[state.locale])}${Number.isFinite(result.latencyMs) ? ` · ${result.latencyMs} ms` : ''}${result.httpStatus ? ` · HTTP ${result.httpStatus}` : ''}` : ''
   }
   if (managed) {
@@ -272,6 +283,12 @@ function closeDetails() {
 }
 
 app.addEventListener('click', event => {
+  const project = event.target.closest('[data-project]')
+  if (project) {
+    useTopology(baseTopology, source, managed, project.dataset.project)
+    document.querySelector(`[data-project="${project.dataset.project}"]`).focus()
+    return
+  }
   const map = event.target.closest('[data-map]')
   if (map) {
     importSequence++

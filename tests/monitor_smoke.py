@@ -72,6 +72,7 @@ with TemporaryDirectory() as work, ThreadingHTTPServer(('127.0.0.1', 0), Fixture
     architecture['services'][0]['name'] = 'Architecture clients'
     architecture['services'][1]['secretLocations'] = ['example/inventory/vault.yml']
     architecture['services'][1]['secretDeployments'] = [{'source': 'kv/example/web', 'server': 'vault.example.test', 'destination': 'Kubernetes Secret · example-cluster / demo / web-runtime'}]
+    architecture['projects'] = [{'id': 'cdn', 'lanes': {'services': ['cdn'], 'dataFlows': ['users']}}, {'id': 'api', 'lanes': {'services': ['api']}}]
     architecture_file.write_text(json.dumps(architecture))
     config.write_text(json.dumps({'version':1, 'intervalSeconds':5, 'timeoutSeconds':1,
                                   'probes':{'cdn':{'url':root+'/health'}, 'users':{'url':root+'/redirect','expected':[302]}},
@@ -107,6 +108,17 @@ with TemporaryDirectory() as work, ThreadingHTTPServer(('127.0.0.1', 0), Fixture
             page.goto(url)
             expect(page.get_by_role('button', name='Architecture', exact=True)).to_have_attribute('aria-pressed', 'true')
             expect(page.get_by_role('button', name='Architecture clients')).to_be_visible()
+            page.locator('[data-project="cdn"]').click()
+            expect(page.locator('[data-project="cdn"]')).to_have_attribute('aria-pressed', 'true')
+            expect(page.locator('#scene .zone')).to_have_count(5)
+            expect(page.locator('#scene .node')).to_have_count(2)
+            expect(page.locator('#scene [data-node="api"]')).to_have_count(0)
+            expect(page.locator('#scene [data-zone="secrets"]')).to_contain_text('No verified entries')
+            page.locator('[data-project="api"]').click()
+            expect(page.locator('#scene .node')).to_have_count(1)
+            expect(page.locator('#scene .wire')).to_have_count(0)
+            page.locator('[data-project=""]').click()
+            expect(page.locator('#scene .node')).to_have_count(12)
             page.get_by_role('button', name='Project catalog').click()
             expect(page.get_by_role('button', name='Public clients')).to_be_visible()
             page.get_by_role('button', name='Architecture', exact=True).click()
@@ -114,7 +126,7 @@ with TemporaryDirectory() as work, ThreadingHTTPServer(('127.0.0.1', 0), Fixture
             expect(page.locator('.node:not(.muted)')).to_have_count(1)
             expect(page.locator('[data-stat="ok"]')).to_have_text('3')
             expect(page.locator('[data-stat="unchecked"]')).to_have_text('9')
-            page.get_by_role('button', name='Cloudflare').click()
+            page.locator('#scene [data-node="cdn"]').click()
             expect(page.locator('#details')).to_contain_text('example/inventory/vault.yml')
             expect(page.locator('#details')).to_contain_text('vault.example.test')
             expect(page.locator('#details')).to_contain_text('Not verified')

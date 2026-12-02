@@ -2,6 +2,32 @@ export const cardW = 170
 export const cardH = 62
 export const types = ['traffic', 'data', 'telemetry', 'membership']
 export const maxFileSize = 512 * 1024
+export const projectLanes = ['servers', 'secrets', 'services', 'dataFlows', 'monitoring']
+
+export function projectTopology(topology, project, labels) {
+  const nodes = new Map(topology.services.map(node => [node.id, node]))
+  const categories = new Map()
+  if (!project) {
+    for (const lane of projectLanes) {
+      for (const item of topology.projects) {
+        for (const id of item.lanes[lane] || []) if (!categories.has(id)) categories.set(id, lane)
+      }
+    }
+  }
+  const groups = [], services = []
+  const columns = project ? 5 : 8
+  const width = 40 + columns * 198
+  let y = 12
+  projectLanes.forEach((lane, index) => {
+    const members = project ? project.lanes[lane] || [] : [...nodes.keys()].filter(id => (categories.get(id) || 'services') === lane)
+    const height = 60 + Math.max(1, Math.ceil(members.length / columns)) * 84
+    groups.push({id:lane, label:labels[lane], icon:['▤','◈','◇','⌁','⌗'][index], color:['ops','app','edge','data','ops'][index], x:12, y, width:width-24, height})
+    members.forEach((id, i) => services.push({...nodes.get(id), group:lane, x:32 + i % columns * 198, y:y + 52 + Math.floor(i / columns) * 84}))
+    y += height + 12
+  })
+  const ids = new Set(services.map(node => node.id))
+  return {width, height:y, groups, services, links:topology.links.filter(([from,to]) => ids.has(from) && ids.has(to))}
+}
 
 const colors = ['edge', 'app', 'data', 'ops']
 const text = (value, limit) => typeof value === 'string' && value.trim().length > 0 && value.length <= limit
@@ -37,10 +63,25 @@ export function validateTopology(input) {
     serviceIds.add(service.id)
   }
   const edges = new Set()
+  for (const [i, service] of input.services.entries()) {
+    require(service.statusSource === undefined || (serviceIds.has(service.statusSource) && service.statusSource !== service.id), `services[${i}].statusSource`)
+  }
   for (const [i, link] of input.links.entries()) {
     require(Array.isArray(link) && link.length === 3 && serviceIds.has(link[0]) && serviceIds.has(link[1])
       && link[0] !== link[1] && types.includes(link[2]) && !edges.has(link.join(':')), `links[${i}]`)
     edges.add(link.join(':'))
+  }
+  if (input.projects !== undefined) {
+    require(Array.isArray(input.projects) && input.projects.length <= 150, 'projects')
+    const seen = new Set()
+    for (const [i, project] of input.projects.entries()) {
+      const field = `projects[${i}]`
+      require(project && serviceIds.has(project.id) && !seen.has(project.id) && project.lanes && typeof project.lanes === 'object' && !Array.isArray(project.lanes), field)
+      require(Object.entries(project.lanes).every(([lane, members]) => projectLanes.includes(lane) && Array.isArray(members) && members.every(id => serviceIds.has(id))), field)
+      const members = Object.values(project.lanes).flat()
+      require(members.includes(project.id) && new Set(members).size === members.length, field)
+      seen.add(project.id)
+    }
   }
   return input
 }
