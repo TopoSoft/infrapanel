@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "width": 1060,
+  "height": 510,
+  "groups": [{"id":"sample","icon":"◇","label":["Example infrastructure","Infrastruktūras piemērs","Пример инфраструктуры"],"color":"app","x":10,"y":10,"width":1040,"height":490}],
+  "environments": [{"id":"dev","label":["Development","Izstrāde","Разработка"]},{"id":"prod","label":["Production","Produkcija","Продакшен"]}],
+  "services": [
+    {"id":"atlas","environments":["prod"],"group":"sample","name":"Atlas Notes","role":"Notes API · Kubernetes Deployment","x":32,"y":60,"status":"ok","runtime":["Cluster: example-k3s · Namespace: atlas"]},
+    {"id":"beacon","environments":["dev"],"group":"sample","name":"Beacon Reports","role":"Reporting worker · Kubernetes Deployment","x":230,"y":60,"status":"warn","runtime":["Cluster: example-k3s · Namespace: beacon"]},
+    {"id":"host","environments":["dev","prod"],"group":"sample","name":"Example k3s node","role":"Shared server · 192.0.2.10","x":428,"y":60,"status":"ok"},
+    {"id":"atlas-pod","environments":["prod"],"group":"sample","name":"atlas-api-example","role":"Pod · namespace atlas","x":626,"y":60,"status":"ok"},
+    {"id":"beacon-pod","environments":["dev"],"group":"sample","name":"beacon-worker-example","role":"Pod · namespace beacon","x":824,"y":60,"status":"warn"},
+    {"id":"atlas-image","environments":["prod"],"group":"sample","name":"Atlas API image","role":"registry.example.test/atlas/api:v1","x":32,"y":144,"status":"unknown"},
+    {"id":"beacon-image","environments":["dev"],"group":"sample","name":"Beacon worker image","role":"registry.example.test/beacon/worker:v2","x":230,"y":144,"status":"unknown"},
+    {"id":"atlas-secret","environments":["prod"],"group":"sample","name":"Atlas runtime secret","role":"Vault → Kubernetes Secret","x":428,"y":144,"status":"unknown","secretLocations":["deploy/atlas/runtime.enc.yaml"],"secretDeployments":[{"source":"kv/atlas/runtime","server":"vault.example.test","namespace":"demo","destination":"Kubernetes Secret · example-k3s / atlas / atlas-runtime"}]},
+    {"id":"atlas-s3","environments":["prod"],"group":"sample","name":"Atlas exports","role":"S3 · atlas-exports","x":626,"y":144,"status":"ok"},
+    {"id":"atlas-s3-next","environments":["prod"],"group":"sample","name":"Atlas exports v2","role":"S3 · planned target","x":824,"y":144,"status":"unknown"},
+    {"id":"atlas-ingress","environments":["prod"],"group":"sample","name":"Atlas HTTPS ingress","role":"https://atlas.example.test","x":32,"y":228,"status":"ok"},
+    {"id":"atlas-monitor","environments":["prod"],"group":"sample","name":"Atlas health probe","role":"HTTP check · sample status","x":230,"y":228,"status":"ok","statusSource":"atlas"},
+    {"id":"beacon-monitor","environments":["dev"],"group":"sample","name":"Beacon job monitor","role":"Queue check · sample status","x":428,"y":228,"status":"warn","statusSource":"beacon"}
+  ],
+  "links": [
+    ["atlas-ingress","atlas","traffic"],["atlas","atlas-s3","data"],["atlas","atlas-s3-next","data"],
+    ["atlas","atlas-pod","membership"],["atlas-pod","host","membership"],["atlas-pod","atlas-image","membership"],
+    ["atlas-secret","atlas-pod","membership"],["atlas","atlas-monitor","telemetry"],
+    ["beacon","beacon-pod","membership"],["beacon-pod","host","membership"],["beacon-pod","beacon-image","membership"],["beacon","beacon-monitor","telemetry"]
+  ],
+  "projects": [
+    {"id":"atlas","lanes":{"servers":["host"],"secrets":["atlas-secret"],"services":["atlas"],"pods":["atlas-pod"],"images":["atlas-image"],"storage":["atlas-s3","atlas-s3-next"],"dataFlows":["atlas-ingress"],"monitoring":["atlas-monitor"]}},
+    {"id":"beacon","lanes":{"servers":["host"],"services":["beacon"],"pods":["beacon-pod"],"images":["beacon-image"],"monitoring":["beacon-monitor"]}}
+  ],
+  "projectCatalog": [
+    {"id":"example-suite","name":"Example Suite","status":"unverified","kind":"group","remotes":{},"description":"Fictional group of projects used to demonstrate InfraPanel."},
+    {"id":"atlas","parent":"example-suite","name":"Atlas Notes","status":"deployed","description":"Sample web service for shared notes.","purpose":"Store notes and export archives.","placements":["example-k3s / atlas · 192.0.2.10"],"remotes":{"origin":"git@example.test:demo/atlas.git","mirror":"https://example.test/mirror/atlas.git"}},
+    {"id":"beacon","parent":"example-suite","name":"Beacon Reports","status":"deployed","description":"Sample reporting worker.","purpose":"Generate periodic reports.","placements":["example-k3s / beacon · 192.0.2.10"],"remotes":{"origin":"git@example.test:demo/beacon.git"}},
+    {"id":"archive-tools","parent":"example-suite","name":"Archive Tools","status":"notDeployed","description":"Source-only toolkit, not installed on a server.","purpose":"Develop archive utilities.","remotes":{"origin":"git@example.test:demo/archive-tools.git"}}
+  ],
+  "routes": [
+    {"id":"atlas-web","project":"atlas","category":"general","title":["Open Atlas Notes","Atvērt Atlas Notes","Открыть Atlas Notes"],"steps":[{"edge":["atlas-ingress","atlas","traffic"],"label":"HTTPS","text":["Ingress forwards HTTPS requests to the notes service.","Ienākošā vārteja pārsūta HTTPS pieprasījumus piezīmju servisam.","Ingress направляет HTTPS-запросы в сервис заметок."]}]},
+    {"id":"atlas-export","project":"atlas","category":"storage","title":["Export notes","Eksportēt piezīmes","Выгрузка заметок"],"steps":[{"edge":["atlas","atlas-s3","data"],"label":"S3","text":["The API writes an export to the current bucket.","API raksta eksportu pašreizējā krātuvē.","API записывает выгрузку в текущий бакет."]}]},
+    {"id":"atlas-migration","project":"atlas","category":"storage","scenario":"planned","title":["Move exports to a new bucket","Pārcelt eksportus uz jaunu krātuvi","Перенести выгрузки в новый бакет"],"steps":[{"edge":["atlas","atlas-s3-next","data"],"label":"S3 v2","text":["Verify reads and writes in the sample target before switching.","Pirms pārslēgšanas pārbaudiet lasīšanu un rakstīšanu mērķa krātuvē.","Перед переключением проверьте чтение и запись в целевом бакете."]}]},
+    {"id":"atlas-recovery","project":"atlas","category":"storage","scenario":"recovery","title":["Read an archived export","Nolasīt arhivētu eksportu","Прочитать архивную выгрузку"],"steps":[{"edge":["atlas","atlas-s3","data"],"reverse":true,"label":"S3","text":["Read a known export and verify its integrity.","Nolasiet zināmu eksportu un pārbaudiet tā integritāti.","Прочитайте известную выгрузку и проверьте её целостность."]}]}
+  ]
+}
