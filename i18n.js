@@ -2,6 +2,7 @@ export const locales = ['en', 'lv', 'ru']
 export const copy = {
   overview: ['Overview','Pārskats','Обзор'],
   demoMode: ['Public sample','Publisks paraugs','Публичный пример'],
+  returnToPanel: ['Back to main panel','Atpakaļ uz galveno paneli','Вернуться в основную панель'],
   kubernetesSnapshot: ['Kubernetes snapshot','Kubernetes momentuzņēmums','Снимок Kubernetes'],
   kubernetesStale: ['Stale Kubernetes snapshot','Novecojis Kubernetes momentuzņēmums','Снимок Kubernetes устарел'],
   current: ['Current','Pašlaik','Сейчас'],

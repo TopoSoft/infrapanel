@@ -2,7 +2,9 @@ import { cardW, cardH, types, maxFileSize, validateTopology, projectTopology } f
 import { copy, locales } from './i18n.js'
 
 const app = document.querySelector('#app')
-const demoOnly = new URLSearchParams(location.search).get('demo') === '1'
+const queryParams = new URLSearchParams(location.search)
+const demoOnly = queryParams.get('demo') === '1'
+const standaloneDemo = demoOnly && queryParams.get('standalone') === '1'
 let width, height, groups, services, links, byId, groupById
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const state = { locale: Math.max(0, locales.indexOf(document.documentElement.lang)), group: '', query: '', selected: '', paused: reducedMotion.matches, disabled: new Set(), zoom: 1, x: 0, y: 0 }
@@ -13,6 +15,7 @@ let lastDetailTrigger = null
 let example
 let managedTopology = null
 let architectureTopology = null
+let demoCatalog = null
 let source = ''
 let importSequence = 0
 let managed = false
@@ -150,8 +153,8 @@ function renderShell() {
       <section class="headline"><div class="eyebrow">● &nbsp; ${workspace}</div><h1>${t(catalog ? 'inventory' : 'map')}</h1><p>${t(catalog ? 'catalogIntro' : 'intro')}</p></section>
       ${baseTopology.kubernetesObservedAt ? '<p id="kubernetes-freshness"></p>' : ''}
       <div class="source-bar">
-        ${architectureTopology ? `<button data-map="architecture" aria-pressed="${managed && baseTopology === architectureTopology}">${t('architecture')}</button><button data-map="inventory" aria-pressed="${managed && baseTopology === managedTopology}">${t('inventory')}</button>` : ''}
-        ${demoOnly ? '' : `<button id="import" type="button">${t('import')}</button><a href="?demo=1" target="_blank" rel="noopener">${t('demoMode')}</a>`}
+        ${architectureTopology ? `<button data-map="architecture" aria-pressed="${baseTopology === architectureTopology}">${t('architecture')}</button><button data-map="inventory" aria-pressed="${baseTopology === (demoOnly ? demoCatalog : managedTopology)}">${t('inventory')}</button>` : ''}
+        ${demoOnly ? (standaloneDemo ? '' : `<a id="return-to-panel" href="./">${t('returnToPanel')}</a>`) : `<button id="import" type="button">${t('import')}</button><a id="open-demo" href="?demo=1">${t('demoMode')}</a>`}
         <input id="topology-file" type="file" accept=".json,application/json" hidden>
         <a href="./topology.example.json" download>${t('download')}</a>
         ${source ? `<button id="example" type="button">${t('restore')}</button><span class="filename">${esc(source)}</span>` : ''}
@@ -421,7 +424,7 @@ app.addEventListener('click', event => {
   const map = event.target.closest('[data-map]')
   if (map) {
     importSequence++
-    useTopology(map.dataset.map === 'architecture' ? architectureTopology : managedTopology, '', true)
+    useTopology(map.dataset.map === 'architecture' ? architectureTopology : demoOnly ? demoCatalog : managedTopology, '', !demoOnly)
     document.querySelector(`[data-map="${map.dataset.map}"]`).focus()
     return
   }
@@ -580,15 +583,23 @@ app.addEventListener('change', async event => {
 })
 reducedMotion.addEventListener('change', event => { state.paused = event.matches; if (byId) updateView() })
 try {
-  example = validateTopology(await json('./topology.example.json'))
-  const configured = demoOnly ? null : await json('./api/topology', true)
-  if (configured !== null) managedTopology = validateTopology(configured)
-  if (managedTopology) {
-    const architecture = await json('./api/architecture', true)
-    if (architecture !== null) architectureTopology = validateTopology(architecture)
-    useTopology(architectureTopology || managedTopology, '', true)
-    void refreshMonitor()
-  } else useTopology(example)
+  if (demoOnly) {
+    const sample = validateTopology(await json('./demo.example.json'))
+    const {projectCatalog, ...architecture} = sample
+    architectureTopology = architecture
+    demoCatalog = sample
+    useTopology(architectureTopology)
+  } else {
+    example = validateTopology(await json('./topology.example.json'))
+    const configured = await json('./api/topology', true)
+    if (configured !== null) managedTopology = validateTopology(configured)
+    if (managedTopology) {
+      const architecture = await json('./api/architecture', true)
+      if (architecture !== null) architectureTopology = validateTopology(architecture)
+      useTopology(architectureTopology || managedTopology, '', true)
+      void refreshMonitor()
+    } else useTopology(example)
+  }
 } catch {
   app.setAttribute('role', 'alert')
   app.textContent = t('startupError')

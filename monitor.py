@@ -19,6 +19,7 @@ MAX_FILE = 1024 * 1024
 ASSETS = {
     '/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'),
     '/docs/MANUAL.md': ('docs/MANUAL.md', 'text/plain'),
+    '/demo.example.json': ('demo.example.json', 'application/json'),
     '/i18n.js': ('i18n.js', 'text/javascript'), '/topology.js': ('topology.js', 'text/javascript'),
     '/styles.css': ('styles.css', 'text/css'),
     '/topology.example.json': ('topology.example.json', 'application/json'),
@@ -204,7 +205,11 @@ def handler_for(topology, monitor, port, architecture=None, *, demo=False, archi
                 self.send_error(403)
                 return
             path = urlsplit(self.path).path
-            if path in ASSETS:
+            if demo and path == '/' and self.path != '/?demo=1&standalone=1':
+                self.send_response(302)
+                self.send_header('Location', '/?demo=1&standalone=1')
+                self.end_headers()
+            elif path in ASSETS:
                 name, content_type = ASSETS[path]
                 self.reply((ROOT / name).read_bytes(), content_type)
             elif demo:
