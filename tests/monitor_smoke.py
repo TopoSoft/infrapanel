@@ -72,7 +72,10 @@ with TemporaryDirectory() as work, ThreadingHTTPServer(('127.0.0.1', 0), Fixture
     catalog = json.loads((ROOT / 'topology.example.json').read_text())
     catalog['projectCatalog'] = [
         {'id':'cdn', 'name':'Cloudflare', 'status':'deployed', 'remotes':{}},
-        {'id':'repo-only', 'name':'Repository only', 'status':'notDeployed', 'remotes':{'origin':'git@example.test:demo/repo.git'}},
+        {'id':'demo-group', 'name':'Demo family', 'status':'unverified', 'kind':'group', 'remotes':{}},
+        {'id':'repo-only', 'name':'Repository only', 'status':'notDeployed', 'parent':'demo-group',
+         'description':'Fixture repository description', 'purpose':'Exercise catalog hierarchy', 'aliases':['Local tool'],
+         'remotes':{'origin':'git@example.test:demo/repo.git', 'upstream':'https://example.test/other/repo.git'}},
     ]
     catalog_file.write_text(json.dumps(catalog))
     architecture = json.loads((ROOT / 'topology.example.json').read_text())
@@ -128,10 +131,25 @@ with TemporaryDirectory() as work, ThreadingHTTPServer(('127.0.0.1', 0), Fixture
             expect(page.locator('#scene .node')).to_have_count(12)
             page.get_by_role('button', name='Project catalog').click()
             expect(page.locator('#graph')).to_have_count(0)
-            expect(page.locator('[data-status="deployed"] [data-catalog-id="cdn"]')).to_be_visible()
-            expect(page.locator('[data-status="notDeployed"] [data-catalog-id="repo-only"]')).to_contain_text('git@example.test:demo/repo.git')
+            expect(page.locator('[data-catalog-id="cdn"][data-status="deployed"]')).to_be_visible()
+            branch = page.locator('[data-catalog-branch="demo-group"]')
+            project = branch.locator('[data-catalog-id="repo-only"][data-status="notDeployed"]')
+            expect(project.locator('code')).to_have_text(['git@example.test:demo/repo.git', 'https://example.test/other/repo.git'])
+            expect(project).to_contain_text('Fixture repository description')
+            expect(project).to_contain_text('Exercise catalog hierarchy')
+            branch.locator('summary').click()
+            expect(project).to_be_hidden()
             page.get_by_role('searchbox').fill('demo/repo')
-            expect(page.locator('[data-catalog-id]')).to_have_count(1)
+            expect(page.locator('[data-catalog-id]')).to_have_count(2)
+            expect(project).to_be_visible()
+            page.get_by_role('searchbox').fill('Local tool')
+            expect(project).to_be_visible()
+            assert page.evaluate('''async () => {
+                const {validateTopology} = await import('./topology.js');
+                const topology = await (await fetch('./api/topology')).json();
+                topology.projectCatalog.find(project => project.id === 'demo-group').parent = 'repo-only';
+                try { validateTopology(topology); return false } catch (error) { return error.message.includes('parent chain') }
+            }''')
             page.get_by_role('button', name='Architecture', exact=True).click()
             expect(page.locator('[data-project="repo-only"], [data-node="repo-only"]')).to_have_count(0)
             page.get_by_role('searchbox').fill('vault.yml')

@@ -85,7 +85,7 @@ export function validateTopology(input) {
   }
   if (input.projectCatalog !== undefined) {
     require(Array.isArray(input.projectCatalog) && input.projectCatalog.length <= 150, 'projectCatalog')
-    const seen = new Set()
+    const seen = new Map()
     const repoUrl = /^(?:git@[A-Za-z0-9.-]+:|https:\/\/[A-Za-z0-9.-]+\/)[A-Za-z0-9_./-]+$/
     for (const [i, project] of input.projectCatalog.entries()) {
       const field = `projectCatalog[${i}]`
@@ -94,7 +94,18 @@ export function validateTopology(input) {
         && project.remotes && typeof project.remotes === 'object' && !Array.isArray(project.remotes), field)
       const remotes = Object.entries(project.remotes)
       require(remotes.length <= 20 && remotes.every(([name,url]) => text(name, 60) && text(url, 240) && repoUrl.test(url)), field)
-      seen.add(project.id)
+      require((project.kind === undefined || (project.kind === 'group' && remotes.length === 0))
+        && (project.parent === undefined || id(project.parent))
+        && ['description','purpose'].every(key => project[key] === undefined || text(project[key], 500))
+        && (project.aliases === undefined || (Array.isArray(project.aliases) && project.aliases.length <= 20 && project.aliases.every(alias => text(alias, 100)))), field)
+      seen.set(project.id, project.parent)
+    }
+    for (const project of input.projectCatalog) {
+      const visited = new Set()
+      for (let cursor = project.id; cursor !== undefined; cursor = seen.get(cursor)) {
+        require(seen.has(cursor) && !visited.has(cursor), `projectCatalog parent chain for ${project.id}`)
+        visited.add(cursor)
+      }
     }
   }
   return input

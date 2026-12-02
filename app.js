@@ -130,15 +130,33 @@ function renderShell() {
 
 function renderCatalog() {
   const query = state.query.trim().toLocaleLowerCase()
-  const visible = baseTopology.projectCatalog.filter(project => !query || [project.name, project.id, ...Object.values(project.remotes)].some(value => value.toLocaleLowerCase().includes(query)))
-  document.querySelector('#project-catalog').innerHTML = visible.length ? ['deployed','notDeployed','unverified'].map(status => {
-    const cards = visible.filter(project => project.status === status)
-    if (!cards.length) return ''
-    return `<section class="catalog-section" data-status="${status}"><h2>${t(status)} <small>${cards.length}</small></h2><div class="catalog-grid">${cards.map(project => {
-      const remotes = Object.entries(project.remotes)
-      return `<article data-catalog-id="${project.id}"><h3>${esc(project.name)}</h3>${remotes.length ? `<dl>${remotes.map(([name, url])=>`<dt>${esc(name)}</dt><dd><code>${esc(url)}</code></dd>`).join('')}</dl>` : `<p>${t('noRemotes')}</p>`}</article>`
-    }).join('')}</div></section>`
-  }).join('') : `<p role="status">${t('noProjects')}</p>`
+  const children = new Map()
+  for (const project of baseTopology.projectCatalog) {
+    const parent = project.parent || ''
+    if (!children.has(parent)) children.set(parent, [])
+    children.get(parent).push(project)
+  }
+  const renderBranch = (project, ancestorMatches = false) => {
+    const remotes = Object.entries(project.remotes)
+    const aliases = project.aliases || []
+    const matches = !query || [project.name, project.id, project.description, project.purpose, ...aliases, ...remotes.flat()]
+      .some(value => value?.toLocaleLowerCase().includes(query))
+    const branches = children.get(project.id) || []
+    const nested = branches.map(child => renderBranch(child, ancestorMatches || matches)).join('')
+    if (!matches && !ancestorMatches && !nested) return ''
+    const isGroup = project.kind === 'group'
+    const label = isGroup && project.status !== 'deployed' ? 'catalogGroup' : project.status
+    const badge = `<span class="catalog-badge ${label}">${t(label)}</span>`
+    const title = `${esc(project.name)} ${badge}`
+    const body = `${project.description ? `<p>${esc(project.description)}</p>` : ''}
+      ${project.purpose ? `<p><strong>${t('catalogPurpose')}:</strong> ${esc(project.purpose)}</p>` : ''}
+      ${aliases.length ? `<p><strong>${t('catalogAliases')}:</strong> ${esc(aliases.join(', '))}</p>` : ''}
+      ${remotes.length ? `<h4>${t('catalogRemotes')} <span>${remotes.length}</span></h4><dl>${remotes.map(([name, url])=>`<dt>${esc(name)}</dt><dd><code>${esc(url)}</code></dd>`).join('')}</dl>` : isGroup ? '' : `<p>${t('noRemotes')}</p>`}`
+    const card = `<article class="catalog-card" data-status="${project.status}" data-catalog-id="${project.id}">${branches.length ? '' : `<h3>${title}</h3>`}${body}</article>`
+    return branches.length ? `<li><details class="catalog-branch" data-catalog-branch="${project.id}" open><summary>${title}</summary>${card}${nested ? `<ul class="catalog-tree">${nested}</ul>` : ''}</details></li>` : `<li>${card}</li>`
+  }
+  const tree = (children.get('') || []).map(project => renderBranch(project)).join('')
+  document.querySelector('#project-catalog').innerHTML = tree ? `<ul class="catalog-tree">${tree}</ul>` : `<p role="status">${t('noProjects')}</p>`
 }
 
 function pathBetween(a, b) {
