@@ -77,11 +77,12 @@ function renderShell() {
   document.documentElement.lang = locales[state.locale]
   const workspace = t(managed ? 'live' : source ? 'localWorkspace' : 'workspace')
   const projects = baseTopology.projects
+  const catalog = baseTopology.projectCatalog
   const names = projects && new Map(baseTopology.services.map(node => [node.id,node.name]))
   app.innerHTML = `
     <aside class="sidebar">
       <div class="brand"><div class="mark" aria-hidden="true">⌬</div><div>InfraPanel<small>${workspace}</small></div></div>
-      <nav ${projects ? 'class="project-nav"' : ''} aria-label="${t('views')}"><div class="eyebrow">${t('views')}</div>
+      <nav ${catalog ? 'hidden' : ''} ${projects ? 'class="project-nav"' : ''} aria-label="${t('views')}"><div class="eyebrow">${t('views')}</div>
         ${projects ? `<button data-project="" aria-pressed="${!selectedProject}"><span class="nav-icon">◈</span>${t('all')}<b>${baseTopology.services.length}</b></button>
         ${projects.map(project => `<button data-project="${project.id}" aria-pressed="${selectedProject === project.id}"><span class="nav-icon">◇</span><span class="nav-label">${esc(names.get(project.id))}</span></button>`).join('')}` : `<button data-group=""><span class="nav-icon">◈</span>${t('all')}<b>${services.length}</b></button>
         ${groups.map(g => `<button data-group="${g.id}"><span class="nav-icon ${g.color}">${esc(g.icon)}</span><span class="nav-label">${esc(g.label[state.locale])}</span><b>${services.filter(n => n.group === g.id).length}</b></button>`).join('')}`}
@@ -90,10 +91,10 @@ function renderShell() {
     </aside>
     <main>
       <header class="top"><span>${workspace} <b>/</b> ${t('topology')}</span><div class="top-actions">
-        <label class="search"><span aria-hidden="true">⌕</span><input type="search" aria-label="${t('search')}" placeholder="${t('search')}" value="${esc(state.query)}"></label>
+        <label class="search"><span aria-hidden="true">⌕</span><input type="search" aria-label="${t(catalog ? 'catalogSearch' : 'search')}" placeholder="${t(catalog ? 'catalogSearch' : 'search')}" value="${esc(state.query)}"></label>
         <select aria-label="${t('language')}">${locales.map((l,i) => `<option value="${i}" ${state.locale === i ? 'selected' : ''}>${l.toUpperCase()}</option>`).join('')}</select>
       </div></header>
-      <section class="headline"><div class="eyebrow">● &nbsp; ${workspace}</div><h1>${t('map')}</h1><p>${t('intro')}</p></section>
+      <section class="headline"><div class="eyebrow">● &nbsp; ${workspace}</div><h1>${t(catalog ? 'inventory' : 'map')}</h1><p>${t(catalog ? 'catalogIntro' : 'intro')}</p></section>
       <div class="source-bar">
         ${architectureTopology ? `<button data-map="architecture" aria-pressed="${managed && baseTopology === architectureTopology}">${t('architecture')}</button><button data-map="inventory" aria-pressed="${managed && baseTopology === managedTopology}">${t('inventory')}</button>` : ''}
         <button id="import" type="button">${t('import')}</button>
@@ -103,7 +104,7 @@ function renderShell() {
         ${managedTopology && !managed && !architectureTopology ? `<button id="managed" type="button">${t('live')}</button>` : ''}
         <span id="import-error" role="alert" hidden></span>
       </div>
-      <section class="stats ${managed ? 'live-stats' : ''}" aria-label="${t('services')}">
+      ${catalog ? '<div id="project-catalog"></div>' : `<section class="stats ${managed ? 'live-stats' : ''}" aria-label="${t('services')}">
         ${[['services',services.length,'edge','◈'],['links',links.length,'app','⌁'],['ok',0,'data','✓'],['warn',0,'warning','!'],...(managed ? [['down',0,'danger','×'],['unchecked',0,'neutral','?']] : [])].map(([label,count,color,icon])=>`<div class="stat ${color}"><span class="stat-icon" aria-hidden="true">${icon}</span><div><span>${t(label)}</span><strong data-stat="${label}">${count}</strong></div></div>`).join('')}
       </section>
       <section class="map-panel" aria-label="${t('map')}">
@@ -120,10 +121,24 @@ function renderShell() {
         <div class="map-foot"><span>${t('hint')}</span><span id="zoom-readout"></span></div>
       </section>
       ${managed ? `<details class="monitor-events"><summary>${t('events')}</summary><p id="monitor-state"></p><ol id="event-list"></ol></details>` : ''}
-      <footer>${t(managed ? 'liveFooter' : source ? 'localFooter' : 'footer')}</footer>
+      <footer>${t(managed ? 'liveFooter' : source ? 'localFooter' : 'footer')}</footer>`}
     </main>`
+  if (catalog) { renderCatalog(); return }
   bindCanvas()
   updateView()
+}
+
+function renderCatalog() {
+  const query = state.query.trim().toLocaleLowerCase()
+  const visible = baseTopology.projectCatalog.filter(project => !query || [project.name, project.id, ...Object.values(project.remotes)].some(value => value.toLocaleLowerCase().includes(query)))
+  document.querySelector('#project-catalog').innerHTML = visible.length ? ['deployed','notDeployed','unverified'].map(status => {
+    const cards = visible.filter(project => project.status === status)
+    if (!cards.length) return ''
+    return `<section class="catalog-section" data-status="${status}"><h2>${t(status)} <small>${cards.length}</small></h2><div class="catalog-grid">${cards.map(project => {
+      const remotes = Object.entries(project.remotes)
+      return `<article data-catalog-id="${project.id}"><h3>${esc(project.name)}</h3>${remotes.length ? `<dl>${remotes.map(([name, url])=>`<dt>${esc(name)}</dt><dd><code>${esc(url)}</code></dd>`).join('')}</dl>` : `<p>${t('noRemotes')}</p>`}</article>`
+    }).join('')}</div></section>`
+  }).join('') : `<p role="status">${t('noProjects')}</p>`
 }
 
 function pathBetween(a, b) {
@@ -149,6 +164,7 @@ function pathBetween(a, b) {
 }
 
 function updateView() {
+  if (baseTopology.projectCatalog) { renderCatalog(); return }
   const query = state.query.trim().toLocaleLowerCase()
   const visible = new Set(services.filter(n => !query || [n.name, n.role, ...(n.secretLocations || []), ...(n.secretDeployments || []).flatMap(row => [row.source, row.destination, row.server || '', row.namespace || ''])].some(value=>value.toLocaleLowerCase().includes(query))).map(n=>n.id))
   const active = new Set(services.filter(n => visible.has(n.id) && (!state.group || n.group === state.group)).map(n=>n.id))
@@ -198,6 +214,7 @@ function renderDetails() {
 }
 
 function updateStatus() {
+  if (baseTopology.projectCatalog) return
   const counts = {ok:0,warn:0,down:0,unchecked:0}
   for (const node of services) {
     const status = serviceStatus(node)

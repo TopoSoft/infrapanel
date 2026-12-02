@@ -83,5 +83,19 @@ export function validateTopology(input) {
       seen.add(project.id)
     }
   }
+  if (input.projectCatalog !== undefined) {
+    require(Array.isArray(input.projectCatalog) && input.projectCatalog.length <= 150, 'projectCatalog')
+    const seen = new Set()
+    const repoUrl = /^(?:git@[A-Za-z0-9.-]+:|https:\/\/[A-Za-z0-9.-]+\/)[A-Za-z0-9_./-]+$/
+    for (const [i, project] of input.projectCatalog.entries()) {
+      const field = `projectCatalog[${i}]`
+      require(project && id(project.id) && !seen.has(project.id) && text(project.name, 100)
+        && ['deployed','notDeployed','unverified'].includes(project.status)
+        && project.remotes && typeof project.remotes === 'object' && !Array.isArray(project.remotes), field)
+      const remotes = Object.entries(project.remotes)
+      require(remotes.length <= 20 && remotes.every(([name,url]) => text(name, 60) && text(url, 240) && repoUrl.test(url)), field)
+      seen.add(project.id)
+    }
+  }
   return input
 }

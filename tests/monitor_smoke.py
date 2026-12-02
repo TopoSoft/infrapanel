@@ -68,6 +68,13 @@ with TemporaryDirectory() as work, ThreadingHTTPServer(('127.0.0.1', 0), Fixture
     root = f'http://127.0.0.1:{fixture.server_port}'
     config = Path(work) / 'probes.json'
     architecture_file = Path(work) / 'architecture.json'
+    catalog_file = Path(work) / 'topology.json'
+    catalog = json.loads((ROOT / 'topology.example.json').read_text())
+    catalog['projectCatalog'] = [
+        {'id':'cdn', 'name':'Cloudflare', 'status':'deployed', 'remotes':{}},
+        {'id':'repo-only', 'name':'Repository only', 'status':'notDeployed', 'remotes':{'origin':'git@example.test:demo/repo.git'}},
+    ]
+    catalog_file.write_text(json.dumps(catalog))
     architecture = json.loads((ROOT / 'topology.example.json').read_text())
     architecture['services'][0]['name'] = 'Architecture clients'
     architecture['services'][1]['secretLocations'] = ['example/inventory/vault.yml']
@@ -83,7 +90,7 @@ with TemporaryDirectory() as work, ThreadingHTTPServer(('127.0.0.1', 0), Fixture
         port = sock.getsockname()[1]
     url = f'http://127.0.0.1:{port}'
     process = subprocess.Popen([sys.executable, str(ROOT/'monitor.py'), '--port', str(port),
-                                '--topology', str(ROOT/'topology.example.json'), '--probes', str(config),
+                                '--topology', str(catalog_file), '--probes', str(config),
                                 '--architecture', str(architecture_file)])
 
     def read(path):
@@ -120,8 +127,13 @@ with TemporaryDirectory() as work, ThreadingHTTPServer(('127.0.0.1', 0), Fixture
             page.locator('[data-project=""]').click()
             expect(page.locator('#scene .node')).to_have_count(12)
             page.get_by_role('button', name='Project catalog').click()
-            expect(page.get_by_role('button', name='Public clients')).to_be_visible()
+            expect(page.locator('#graph')).to_have_count(0)
+            expect(page.locator('[data-status="deployed"] [data-catalog-id="cdn"]')).to_be_visible()
+            expect(page.locator('[data-status="notDeployed"] [data-catalog-id="repo-only"]')).to_contain_text('git@example.test:demo/repo.git')
+            page.get_by_role('searchbox').fill('demo/repo')
+            expect(page.locator('[data-catalog-id]')).to_have_count(1)
             page.get_by_role('button', name='Architecture', exact=True).click()
+            expect(page.locator('[data-project="repo-only"], [data-node="repo-only"]')).to_have_count(0)
             page.get_by_role('searchbox').fill('vault.yml')
             expect(page.locator('.node:not(.muted)')).to_have_count(1)
             expect(page.locator('[data-stat="ok"]')).to_have_text('3')
