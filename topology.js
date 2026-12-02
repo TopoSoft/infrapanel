@@ -1,6 +1,6 @@
 export const cardW = 170
 export const cardH = 62
-export const types = ['traffic', 'data', 'telemetry']
+export const types = ['traffic', 'data', 'telemetry', 'membership']
 export const maxFileSize = 512 * 1024
 
 const colors = ['edge', 'app', 'data', 'ops']
@@ -28,7 +28,7 @@ export function validateTopology(input) {
   for (const [i, service] of input.services.entries()) {
     require(service && id(service.id) && !serviceIds.has(service.id) && groupIds.has(service.group)
       && text(service.name, 100) && text(service.role, 140) && fits(service, cardW, cardH, input)
-      && ['ok', 'warn'].includes(service.status) && (service.description === undefined || localized(service.description, 1000)), `services[${i}]`)
+      && ['ok', 'warn', 'unknown'].includes(service.status) && (service.description === undefined || localized(service.description, 1000)), `services[${i}]`)
     serviceIds.add(service.id)
   }
   const edges = new Set()

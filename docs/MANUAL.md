@@ -22,12 +22,42 @@ From the repository root, run `python3 -m http.server 4176 --bind 127.0.0.1`. Op
 
 - Top-level `version` is `1`. `width` (240–12000) and `height` (180–12000) describe the SVG canvas in layout units.
 - `groups`: 1–30 objects with `id`, `icon`, `label` (EN/LV/RU), `color` (`edge`, `app`, `data`, or `ops`), and `x`, `y`, `width`, `height`. Zones are drawn from their top-left coordinates.
-- `services`: 1–300 objects with `id`, `group` (zone ID), `name`, `role`, `x`, `y`, `status` (`ok` or `warn`), and optional `description` (EN/LV/RU). Cards are 170 × 62 layout units. Give cards room for links and check the map after moving them.
-- `links`: up to 1200 unique `[sourceId, targetId, type]` triples where the service IDs differ and `type` is `traffic`, `data`, or `telemetry`.
+- `services`: 1–300 objects with `id`, `group` (zone ID), `name`, `role`, `x`, `y`, `status` (`ok`, `warn`, or `unknown`), and optional `description` (EN/LV/RU). Managed views ignore the file status. Cards are 170 × 62 layout units.
+- `links`: up to 1200 unique `[sourceId, targetId, type]` triples where the service IDs differ and `type` is `traffic`, `data`, `telemetry`, or `membership`. Membership shows project structure without motion. Cross-zone membership links appear when a connected node is selected.
 - IDs use lowercase letters, digits, hyphens, and underscores, start with a letter or digit, and are at most 48 characters. IDs must be unique within their collection. Coordinates and dimensions are integers, and zones/cards must fit inside the canvas. Maximum file size is 512 KiB. Invalid imports leave the current map intact.
 
-This version has no editor, remote repository integration, telemetry ingest, or tenant accounts. A live service needs authenticated access and server-side tenant scoping before handling private data.
+## Run live monitoring
+
+Python 3.11+ is required. Start the server with files from the separate inventory checkout:
+
+```sh
+python3 monitor.py --topology /path/to/topology.json --probes /path/to/probes.json
+```
+
+Open `http://127.0.0.1:4180/`. This starts polling immediately and serves the private map on loopback. Managed status never uses a static `ok` value. Unconfigured nodes remain unknown. Selecting a node shows the last observed status, time, and, for direct HTTP checks, response code and latency. Under **Status history**, the most recent 20 transitions are shown; the API keeps up to 200 in memory, cleared when the process restarts. The browser updates every five seconds. The collector runs even when the browser is closed, as long as the process stays up. No notifications are sent.
+
+### Probe configuration
+
+The operator supplies a separate `probes.json`, for example:
+
+```json
+{
+  "version": 1,
+  "intervalSeconds": 60,
+  "timeoutSeconds": 8,
+  "probes": {"cdn": {"url": "https://example.com/", "expected": [200]}},
+  "feeds": []
+}
+```
+
+- `probes` maps topology IDs to HTTP(S) GET endpoints. The default expected code is `200`. The result measures HTTP response availability, not overall subsystem health. The monitor verifies HTTPS certificates, does not follow redirects, does not read direct probe bodies, and rejects URL credentials, queries and fragments. Use dedicated health endpoints when available. Choose targets and network reach as a trusted operator, never from untrusted input.
+- Up to eight `feeds` can supply many service statuses with one request each. A feed has `url`, `services` (map of topology ID to upstream ID), and `states` (map from upstream text to `ok`, `warn`, `down`, or `unknown`). The response must have an ISO-8601 `timestamp` with timezone and a `services` array of `{id,state}` records. Missing entries are unknown. Failed or old feed responses are stale rather than marking all upstream services down.
+- Intervals range from 5 to 3600 seconds. The socket timeout is 1–10 seconds and shorter than the interval. Up to eight requests run concurrently. A slow cycle is not overlapped by a new cycle. A process restart is required to load changes. Keep configuration access restricted; no credentials are required or stored by the monitor.
+
+`GET /api/topology`, `/api/status`, `/api/events` and `/healthz` are read-only and available to authorized users of the local workstation. The server does not publish probe files or accept target URLs over HTTP. Do not expose it through port forwarding or a public reverse proxy. For shared production use, separately configure an authenticated gateway with TLS and tenant isolation, least-privilege egress, and process supervision. No production deployment is included.
 
 ## Verify and recover
 
 With the local server running, install Playwright in an isolated Python environment and run `python -m playwright install chromium` followed by `python tests/browser_smoke.py`. Use `INFRAPANEL_URL` to override the local base URL. If the panel is blank, use HTTP instead of `file://`, verify you started the server from the repository root, and check the browser console for module loading errors. If the port is occupied, choose a free port and update your browser and test URL. If no services match, clear the search and select All infrastructure.
+
+Run `python tests/monitor_smoke.py` to test the collector and live UI without touching any external service. If a probe fails, check whether the actual response code matches `expected`, whether DNS/TLS and network access work from the monitor host, and whether the endpoint needs a different path. If all feed results are stale, verify the upstream HTTP response and timestamp locally. Use `--port` for a free loopback port if 4180 is in use.

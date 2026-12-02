@@ -10,10 +10,47 @@ const esc = value => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<'
 let drag = null
 let lastDetailTrigger = null
 let example
+let managedTopology = null
 let source = ''
 let importSequence = 0
+let managed = false
+let snapshot = null
+let events = []
+let offline = false
+const liveStates = ['ok', 'warn', 'down', 'pending', 'stale', 'unknown']
+const statusClass = status => ({ok:'data', warn:'warning', down:'danger'})[status] || 'neutral'
 
-function useTopology(topology, filename = '') {
+function serviceStatus(node) {
+  if (!managed) return node.status
+  const result = snapshot?.services?.[node.id]
+  if (offline) return snapshot && !result ? 'unknown' : 'stale'
+  return liveStates.includes(result?.state) ? result.state : snapshot ? 'unknown' : 'pending'
+}
+
+async function json(url, optional = false) {
+  const response = await fetch(url, {cache:'no-store', signal:AbortSignal.timeout(6000)})
+  const isJson = response.headers.get('content-type')?.includes('application/json')
+  if (optional && (response.status === 404 || (response.ok && !isJson))) return null
+  if (!response.ok || !isJson) throw new Error('Unavailable')
+  return response.json()
+}
+
+async function refreshMonitor() {
+  try {
+    const [status, history] = await Promise.all([json('./api/status'), json('./api/events')])
+    if (!status.services || !Array.isArray(history)) throw new Error('Invalid snapshot')
+    snapshot = status
+    events = history
+    offline = false
+  } catch {
+    offline = true
+  }
+  if (managed) updateStatus()
+  setTimeout(refreshMonitor, 5000)
+}
+
+function useTopology(topology, filename = '', live = false) {
+  managed = live
   width = topology.width
   height = topology.height
   groups = topology.groups
@@ -29,7 +66,7 @@ function useTopology(topology, filename = '') {
 
 function renderShell() {
   document.documentElement.lang = locales[state.locale]
-  const workspace = t(source ? 'localWorkspace' : 'workspace')
+  const workspace = t(managed ? 'live' : source ? 'localWorkspace' : 'workspace')
   app.innerHTML = `
     <aside class="sidebar">
       <div class="brand"><div class="mark" aria-hidden="true">⌬</div><div>InfraPanel<small>${workspace}</small></div></div>
@@ -37,7 +74,7 @@ function renderShell() {
         <button data-group=""><span class="nav-icon">◈</span>${t('all')}<b>${services.length}</b></button>
         ${groups.map(g => `<button data-group="${g.id}"><span class="nav-icon ${g.color}">${esc(g.icon)}</span><span class="nav-label">${esc(g.label[state.locale])}</span><b>${services.filter(n => n.group === g.id).length}</b></button>`).join('')}
       </nav>
-      <div class="side-foot"><i></i>${t(source ? 'imported' : 'demo')}</div>
+      <div class="side-foot"><i></i>${t(managed ? 'live' : source ? 'imported' : 'demo')}</div>
     </aside>
     <main>
       <header class="top"><span>${workspace} <b>/</b> ${t('topology')}</span><div class="top-actions">
@@ -50,15 +87,16 @@ function renderShell() {
         <input id="topology-file" type="file" accept=".json,application/json" hidden>
         <a href="./topology.example.json" download>${t('download')}</a>
         ${source ? `<button id="example" type="button">${t('restore')}</button><span class="filename">${esc(source)}</span>` : ''}
+        ${managedTopology && !managed ? `<button id="managed" type="button">${t('live')}</button>` : ''}
         <span id="import-error" role="alert" hidden></span>
       </div>
-      <section class="stats" aria-label="${t('services')}">
-        ${[[t('services'),services.length,'edge','◈'],[t('links'),links.length,'app','⌁'],[t('ok'),services.filter(n=>n.status==='ok').length,'data','✓'],[t('warn'),services.filter(n=>n.status==='warn').length,'warning','!']].map(([label,count,color,icon])=>`<div class="stat ${color}"><span class="stat-icon" aria-hidden="true">${icon}</span><div><span>${label}</span><strong>${count}</strong></div></div>`).join('')}
+      <section class="stats ${managed ? 'live-stats' : ''}" aria-label="${t('services')}">
+        ${[['services',services.length,'edge','◈'],['links',links.length,'app','⌁'],['ok',0,'data','✓'],['warn',0,'warning','!'],...(managed ? [['down',0,'danger','×'],['unchecked',0,'neutral','?']] : [])].map(([label,count,color,icon])=>`<div class="stat ${color}"><span class="stat-icon" aria-hidden="true">${icon}</span><div><span>${t(label)}</span><strong data-stat="${label}">${count}</strong></div></div>`).join('')}
       </section>
       <section class="map-panel" aria-label="${t('map')}">
         <div class="map-bar"><strong id="view-title"></strong><div class="legend">
-          ${types.map(type => `<button class="${type}" data-type="${type}"><i></i>${t(type)}</button>`).join('')}
-          <button id="motion"></button>
+          ${types.filter(type => links.some(link => link[2] === type)).map(type => `<button class="${type}" data-type="${type}"><i></i>${t(type)}</button>`).join('')}
+          <button id="motion" ${links.some(link=>link[2] !== 'membership') ? '' : 'hidden'}></button>
         </div></div>
         <div class="canvas">
           <svg id="graph" viewBox="0 0 ${width} ${height}" aria-label="${t('map')}"><defs><clipPath id="node-text"><rect x="48" y="16" width="116" height="34"/></clipPath></defs><g id="scene"></g></svg>
@@ -68,7 +106,8 @@ function renderShell() {
         </div>
         <div class="map-foot"><span>${t('hint')}</span><span id="zoom-readout"></span></div>
       </section>
-      <footer>${t(source ? 'localFooter' : 'footer')}</footer>
+      ${managed ? `<details class="monitor-events"><summary>${t('events')}</summary><p id="monitor-state"></p><ol id="event-list"></ol></details>` : ''}
+      <footer>${t(managed ? 'liveFooter' : source ? 'localFooter' : 'footer')}</footer>
     </main>`
   bindCanvas()
   updateView()
@@ -111,19 +150,22 @@ function updateView() {
     ${groups.map(g=>`<g class="zone ${g.color} ${state.group && state.group !== g.id ? 'muted' : ''}" transform="translate(${g.x} ${g.y})"><rect width="${g.width}" height="${g.height}" rx="13"/><title>${esc(g.label[state.locale])}</title><svg x="17" y="18" width="${g.width - 30}" height="24"><text y="16">${esc(g.icon)} &nbsp; ${esc(g.label[state.locale].toLocaleUpperCase())}</text></svg></g>`).join('')}
     ${links.map(([from,to,type],i)=> {
       if (state.disabled.has(type) || (!active.has(from) && !active.has(to))) return ''
-      const path = pathBetween(byId.get(from), byId.get(to))
+      const a = byId.get(from), b = byId.get(to)
       const related = state.selected === from || state.selected === to
-      return `<g class="wire ${type} ${state.selected && !related ? 'muted' : ''}"><path d="${path}"/><path class="signal" pathLength="100" d="${path}" style="animation-delay:${-(i % 7) * .44}s"/></g>`
+      if (type === 'membership' && a.group !== b.group && !related) return ''
+      const path = pathBetween(a, b)
+      return `<g class="wire ${type} ${state.selected && !related ? 'muted' : ''}"><path d="${path}"/>${type === 'membership' ? '' : `<path class="signal phase-${i % 7}" pathLength="100" d="${path}"/>`}</g>`
     }).join('')}
     ${services.map(n=> {
       const included = active.has(n.id)
       const neighbor = state.selected && links.some(([a,b]) => a === state.selected && b === n.id || b === state.selected && a === n.id)
       const group = groupById.get(n.group)
-      return `<g class="node ${group.color} ${included ? '' : 'muted'} ${state.selected === n.id ? 'selected' : ''} ${neighbor ? 'neighbor' : ''}" data-node="${n.id}" role="button" tabindex="${included ? 0 : -1}" ${included ? '' : 'aria-hidden="true"'} aria-label="${esc(n.name)}" transform="translate(${n.x} ${n.y})"><title>${esc(n.name)}: ${esc(n.role)}</title><rect class="node-box" width="${cardW}" height="${cardH}" rx="9"/><rect class="icon-box" x="12" y="15" width="29" height="31" rx="6"/><text class="node-icon" x="26.5" y="36" text-anchor="middle">${esc(group.icon)}</text><g clip-path="url(#node-text)"><text class="node-name" x="49" y="28">${esc(n.name)}</text><text class="node-role" x="49" y="45">${esc(n.role)}</text></g><circle class="status ${n.status === 'warn' ? 'warning' : 'data'}" cx="158" cy="12" r="3"/></g>`
+      return `<g class="node ${group.color} ${included ? '' : 'muted'} ${state.selected === n.id ? 'selected' : ''} ${neighbor ? 'neighbor' : ''}" data-node="${n.id}" role="button" tabindex="${included ? 0 : -1}" ${included ? '' : 'aria-hidden="true"'} aria-label="${esc(n.name)}" transform="translate(${n.x} ${n.y})"><title>${esc(n.name)}: ${esc(n.role)}</title><rect class="node-box" width="${cardW}" height="${cardH}" rx="9"/><rect class="icon-box" x="12" y="15" width="29" height="31" rx="6"/><text class="node-icon" x="26.5" y="36" text-anchor="middle">${esc(group.icon)}</text><g clip-path="url(#node-text)"><text class="node-name" x="49" y="28">${esc(n.name)}</text><text class="node-role" x="49" y="45">${esc(n.role)}</text></g><circle class="status" cx="158" cy="12" r="3"/></g>`
     }).join('')}`
   document.querySelector('#graph').classList.toggle('paused', state.paused)
   applyCamera()
   renderDetails()
+  updateStatus()
 }
 
 function renderDetails() {
@@ -136,8 +178,39 @@ function renderDetails() {
     const related = links.filter(link => link[index] === node.id)
     return related.length ? related.map(link=>`<button data-related="${esc(link[1-index])}"><i class="${link[2]}"></i>${esc(byId.get(link[1-index]).name)}<span>↗</span></button>`).join('') : `<p>${t('noLinks')}</p>`
   }
-  panel.innerHTML = `<button class="close" aria-label="${t('close')}">×</button><div class="eyebrow">${t('detail')}</div><h2>${esc(node.name)}</h2><p>${esc(node.description?.[state.locale] ?? node.role)}</p><span class="badge ${node.status === 'warn' ? 'warning' : 'data'}">● ${t(node.status)}</span>
+  panel.innerHTML = `<button class="close" aria-label="${t('close')}">×</button><div class="eyebrow">${t('detail')}</div><h2>${esc(node.name)}</h2><p>${esc(node.description?.[state.locale] ?? node.role)}</p><span class="badge"></span>${managed ? '<p id="probe-info"></p>' : ''}
     <h3>${t('incoming')}</h3>${relations('incoming')}<h3>${t('outgoing')}</h3>${relations('outgoing')}`
+}
+
+function updateStatus() {
+  const counts = {ok:0,warn:0,down:0,unchecked:0}
+  for (const node of services) {
+    const status = serviceStatus(node)
+    if (['ok','warn','down'].includes(status)) counts[status]++
+    else counts.unchecked++
+    const dot = document.querySelector(`[data-node="${node.id}"] .status`)
+    dot.setAttribute('class', `status ${statusClass(status)}`)
+    const label = dot.parentElement.querySelector('title')
+    label.textContent = `${node.name}: ${node.role} · ${t(status)}`
+  }
+  for (const [status,count] of Object.entries(counts)) {
+    const stat = document.querySelector(`[data-stat="${status}"]`)
+    if (stat) stat.textContent = count
+  }
+  const node = byId.get(state.selected)
+  if (node) {
+    const status = serviceStatus(node)
+    const badge = document.querySelector('#details .badge')
+    badge.className = `badge ${statusClass(status)}`
+    badge.textContent = `● ${t(status)}`
+    const info = document.querySelector('#probe-info')
+    const result = snapshot?.services?.[node.id]
+    if (info) info.textContent = result?.checkedAt ? `${t('lastCheck')}: ${new Date(result.checkedAt).toLocaleString(locales[state.locale])}${Number.isFinite(result.latencyMs) ? ` · ${result.latencyMs} ms` : ''}${result.httpStatus ? ` · HTTP ${result.httpStatus}` : ''}` : ''
+  }
+  if (managed) {
+    document.querySelector('#monitor-state').textContent = offline ? t('monitorOffline') : t('liveFooter')
+    document.querySelector('#event-list').innerHTML = events.slice(0,20).filter(e=>byId.has(e.id) && liveStates.includes(e.from) && liveStates.includes(e.to)).map(e=>`<li>${esc(new Date(e.at).toLocaleString(locales[state.locale]))} · ${esc(byId.get(e.id).name)}: ${t(e.from)} → ${t(e.to)}</li>`).join('')
+  }
 }
 
 function applyCamera() {
@@ -196,13 +269,25 @@ function closeDetails() {
 
 app.addEventListener('click', event => {
   if (event.target.closest('#import')) document.querySelector('#topology-file').click()
+  if (event.target.closest('#managed')) { importSequence++; useTopology(managedTopology, '', true); document.querySelector('#import').focus() }
   if (event.target.closest('#example')) { importSequence++; useTopology(example); document.querySelector('#import').focus() }
   const group = event.target.closest('[data-group]')
   const type = event.target.closest('[data-type]')
   const zoom = event.target.closest('[data-zoom]')
   const node = event.target.closest('[data-node]:not(.muted)')
   const related = event.target.closest('[data-related]')
-  if (group) { state.group = group.dataset.group; state.selected = ''; updateView() }
+  if (group) {
+    state.group = group.dataset.group
+    state.selected = ''
+    if (managed) {
+      const zone = groupById.get(state.group)
+      if (zone) {
+        const zoom = Math.min(4, width / (zone.width + 90), height / (zone.height + 70))
+        Object.assign(state, {zoom, x:width/2-(zone.x+zone.width/2)*zoom, y:height/2-(zone.y+zone.height/2)*zoom})
+      } else Object.assign(state, {x:0,y:0,zoom:1})
+    }
+    updateView()
+  }
   if (type) { const key = type.dataset.type; state.disabled.has(key) ? state.disabled.delete(key) : state.disabled.add(key); updateView() }
   if (zoom) {
     if (zoom.dataset.zoom === 'reset') { Object.assign(state,{x:0,y:0,zoom:1}); applyCamera() }
@@ -219,6 +304,7 @@ app.addEventListener('click', event => {
   if (related) {
     state.group = ''
     state.query = ''
+    if (managed) Object.assign(state, {x:0,y:0,zoom:1})
     document.querySelector('.search input').value = ''
     selectNode(related.dataset.related)
   }
@@ -265,12 +351,16 @@ app.addEventListener('change', async event => {
   renderShell()
   document.querySelector('select').focus()
 })
-reducedMotion.addEventListener('change', event => { state.paused = event.matches; if (example) updateView() })
+reducedMotion.addEventListener('change', event => { state.paused = event.matches; if (byId) updateView() })
 try {
-  const response = await fetch('./topology.example.json')
-  if (!response.ok) throw new Error('Example unavailable')
-  example = validateTopology(await response.json())
-  useTopology(example)
+  example = validateTopology(await json('./topology.example.json'))
+  const configured = await json('./api/topology', true)
+  if (configured !== null) managedTopology = validateTopology(configured)
+  if (managedTopology) {
+    useTopology(managedTopology, '', true)
+    void refreshMonitor()
+  } else useTopology(example)
 } catch {
+  app.setAttribute('role', 'alert')
   app.textContent = t('startupError')
 }

@@ -1,0 +1,122 @@
+"""Exercise the monitor server, HTTP and feed probes, and live browser rendering."""
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import socket
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from threading import Thread
+import time
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+behavior = {'code': 200, 'feed': 'healthy', 'redirected': False}
+
+
+class Fixture(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_GET(self):
+        data = b''
+        if self.path == '/health':
+            self.send_response(behavior['code'])
+        elif self.path == '/redirect':
+            self.send_response(302)
+            self.send_header('Location', f'http://127.0.0.1:{self.server.server_port}/do-not-visit')
+        elif self.path == '/feed':
+            self.send_response(200)
+            data = json.dumps({'timestamp': datetime.now(timezone.utc).isoformat() if behavior['feed'] != 'old' else '2000-01-01T00:00:00Z',
+                               'services':[{'id':'upstream', 'state':behavior['feed']}]}).encode()
+        else:
+            behavior['redirected'] = True
+            self.send_response(200)
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def wait_for(check, seconds=15):
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        try:
+            if value := check():
+                return value
+        except URLError:
+            pass
+        time.sleep(.15)
+    raise AssertionError('Expected monitor state did not arrive')
+
+
+def rejected(url, status, headers=None):
+    try:
+        with urlopen(Request(url, headers=headers or {}), timeout=2):
+            pass
+    except HTTPError as error:
+        assert error.code == status, error
+        return
+    raise AssertionError(f'Expected HTTP {status}')
+
+
+with TemporaryDirectory() as work, ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as fixture:
+    Thread(target=fixture.serve_forever, daemon=True).start()
+    root = f'http://127.0.0.1:{fixture.server_port}'
+    config = Path(work) / 'probes.json'
+    config.write_text(json.dumps({'version':1, 'intervalSeconds':5, 'timeoutSeconds':1,
+                                  'probes':{'cdn':{'url':root+'/health'}, 'users':{'url':root+'/redirect','expected':[302]}},
+                                  'feeds':[{'url':root+'/feed','services':{'api':'upstream'},
+                                            'states':{'healthy':'ok','degraded':'warn'}}]}))
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        port = sock.getsockname()[1]
+    url = f'http://127.0.0.1:{port}'
+    process = subprocess.Popen([sys.executable, str(ROOT/'monitor.py'), '--port', str(port),
+                                '--topology', str(ROOT/'topology.example.json'), '--probes', str(config)])
+
+    def read(path):
+        with urlopen(url + path, timeout=2) as response:
+            assert response.headers['Cache-Control'] == 'no-store'
+            return json.load(response)
+
+    try:
+        wait_for(lambda: read('/healthz'))
+        wait_for(lambda: read('/api/status')['services']['cdn']['state'] == 'ok')
+        initial = read('/api/status')['services']
+        assert initial['api']['state'] == 'ok' and initial['users']['httpStatus'] == 302
+        assert 'db' not in initial and not behavior['redirected']
+        rejected(url + '/api/topology', 403, {'Host':'external.example'})
+        rejected(url + '/.git/config', 404)
+        rejected(url + '/probes.json', 404)
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            page = browser.new_page(viewport={'width':1440,'height':1000})
+            errors = []
+            page.on('pageerror', lambda error: errors.append(str(error)))
+            page.goto(url)
+            expect(page.locator('[data-stat="ok"]')).to_have_text('3')
+            expect(page.locator('[data-stat="unchecked"]')).to_have_text('9')
+            page.get_by_role('button', name='Cloudflare').click()
+            expect(page.locator('#probe-info')).to_contain_text('HTTP 200')
+            behavior.update(code=503, feed='degraded')
+            expect(page.locator('#details .badge')).to_contain_text('Check failed', timeout=20000)
+            expect(page.locator('#probe-info')).to_contain_text('HTTP 503')
+            expect(page.get_by_role('button', name='Close details')).to_be_focused()
+            expect(page.locator('[data-stat="warn"]')).to_have_text('1')
+            expect(page.locator('[data-stat="down"]')).to_have_text('1')
+            assert any(event['id']=='cdn' and event['from']=='ok' and event['to']=='down' for event in read('/api/events'))
+            behavior.update(code=200, feed='old')
+            expect(page.locator('#details .badge')).to_contain_text('Healthy', timeout=20000)
+            assert read('/api/status')['services']['api']['state'] == 'stale'
+            assert not errors, errors
+            browser.close()
+    finally:
+        process.terminate()
+        process.wait(5)
+        fixture.shutdown()
+
+print('Monitor integration passed: direct checks, HTTP failure and recovery, stale feed, access boundary, live browser updates')
