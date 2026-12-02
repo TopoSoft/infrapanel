@@ -6,6 +6,7 @@ From the repository root, run `python3 -m http.server 4176 --bind 127.0.0.1`. Op
 
 ## Explore
 
+- Open **Documentation** to search the text of this English manual without changing the map filters. It does not index private repositories or runbooks.
 - Pick a project to open Overview, Network and access, Deployment placement, Storage and backups, Secrets or Monitoring. Only the project's explicit resources and links are included. `Ctrl+K` focuses search, which matches route text and technical document pointers in node details as well as node text.
 - **Public sample** shows bundled fictional data and does not request private APIs. It is not a security boundary on a private server. Use `python3 monitor.py --demo-only --port 4181` for an independent sample-only server, which refuses all private inventory options and returns 404 for private APIs.
 

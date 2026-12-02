@@ -127,6 +127,12 @@ with TemporaryDirectory() as work, ThreadingHTTPServer(('127.0.0.1', 0), Fixture
             errors = []
             page.on('pageerror', lambda error: errors.append(str(error)))
             page.goto(url)
+            page.locator('#manual summary').click()
+            page.locator('#manual-search').fill('secretDeployments')
+            expect(page.locator('#manual-results li').first).to_contain_text('secretDeployments')
+            page.locator('#manual-search').fill('no-such-manual-entry-123')
+            expect(page.locator('#manual-results')).to_have_text('No results')
+            page.locator('#manual summary').click()
             expect(page.get_by_role('button', name='Architecture', exact=True)).to_have_attribute('aria-pressed', 'true')
             expect(page.get_by_role('button', name='Architecture clients')).to_be_visible()
             expect(page.locator('#kubernetes-freshness')).to_contain_text('Stale Kubernetes snapshot')

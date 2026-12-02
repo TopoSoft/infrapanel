@@ -158,6 +158,7 @@ function renderShell() {
         ${managedTopology && !managed && !architectureTopology ? `<button id="managed" type="button">${t('live')}</button>` : ''}
         <span id="import-error" role="alert" hidden></span>
       </div>
+      <details class="route-panel" id="manual"><summary>${['Documentation','Dokumentācija','Документация'][state.locale]}</summary><p><a href="./docs/MANUAL.md" target="_blank" rel="noopener">InfraPanel manual (EN)</a></p><label>${['Search the manual','Meklēt rokasgrāmatā','Поиск по руководству'][state.locale]} <input id="manual-search" type="search"></label><ul id="manual-results" aria-live="polite"></ul></details>
       ${catalog ? '<div id="project-catalog"></div>' : `<section class="stats ${managed ? 'live-stats' : ''}" aria-label="${t('services')}">
         ${[['services',services.length,'edge','◈'],['links',links.length,'app','⌁'],['ok',0,'data','✓'],['warn',0,'warning','!'],...(managed ? [['down',0,'danger','×'],['unchecked',0,'neutral','?']] : [])].map(([label,count,color,icon])=>`<div class="stat ${color}"><span class="stat-icon" aria-hidden="true">${icon}</span><div><span>${t(label)}</span><strong data-stat="${label}">${count}</strong></div></div>`).join('')}
       </section>
@@ -513,7 +514,32 @@ app.addEventListener('keydown', event => {
     selectNode(lastDetailTrigger)
   }
 })
-app.addEventListener('input', event => {
+let manualRequest
+app.addEventListener('input', async event => {
+  if (event.target.id === 'manual-search') {
+    const input = event.target
+    const results = document.querySelector('#manual-results')
+    const query = input.value.trim().toLocaleLowerCase()
+    results.replaceChildren()
+    if (!query) return
+    try {
+      manualRequest ||= fetch('./docs/MANUAL.md').then(response => {
+        if (!response.ok) throw new Error('Manual unavailable')
+        return response.text()
+      }).catch(error => { manualRequest = null; throw error })
+      const manual = await manualRequest
+      if (!input.isConnected || input.value.trim().toLocaleLowerCase() !== query) return
+      const matches = manual.split('\n').filter(line => line.toLocaleLowerCase().includes(query)).slice(0, 20)
+      results.replaceChildren(...(matches.length ? matches : [['No results','Nav rezultātu','Нет результатов'][state.locale]]).map(line => {
+        const row = document.createElement('li')
+        row.textContent = line
+        return row
+      }))
+    } catch {
+      if (input.isConnected && input.value.trim().toLocaleLowerCase() === query) results.textContent = ['Manual unavailable','Rokasgrāmata nav pieejama','Руководство недоступно'][state.locale]
+    }
+    return
+  }
   if (event.target.matches('input[type="search"]')) { state.query = event.target.value; state.selected = ''; updateView() }
 })
 document.addEventListener('keydown', event => {

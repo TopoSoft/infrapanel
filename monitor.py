@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent
 MAX_FILE = 1024 * 1024
 ASSETS = {
     '/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'),
+    '/docs/MANUAL.md': ('docs/MANUAL.md', 'text/plain'),
     '/i18n.js': ('i18n.js', 'text/javascript'), '/topology.js': ('topology.js', 'text/javascript'),
     '/styles.css': ('styles.css', 'text/css'),
     '/topology.example.json': ('topology.example.json', 'application/json'),
