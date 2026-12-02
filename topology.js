@@ -4,6 +4,30 @@ export const types = ['traffic', 'data', 'telemetry', 'membership']
 export const maxFileSize = 1024 * 1024
 export const projectLanes = ['servers', 'secrets', 'services', 'pods', 'images', 'storage', 'dataFlows', 'monitoring']
 
+export function inEnvironment(node, environment) {
+  return !environment || (environment === 'unclassified' ? !node.environments?.length : node.environments?.includes(environment))
+}
+
+export function scopeEnvironment(topology, environment) {
+  const services = topology.services.filter(node => inEnvironment(node, environment))
+  const ids = new Set(services.map(node => node.id))
+  return {...topology, services, links:topology.links.filter(([from,to])=>ids.has(from) && ids.has(to)),
+    projects:topology.projects?.map(project=>({...project, compact:true, lanes:Object.fromEntries(Object.entries(project.lanes).map(([lane,nodes])=>[lane,nodes.filter(id=>ids.has(id))]))}))}
+}
+
+export function compareEnvironments(left, right, labels) {
+  const result = {width:left.width + right.width + 12, height:Math.max(left.height,right.height)+44, groups:[], services:[], links:[], headings:[]}
+  for (const [index, graph] of [left,right].entries()) {
+    const x = index ? left.width + 12 : 0
+    const suffix = value => `${value}:${index}`
+    result.headings.push({x:x+16, label:labels[index], empty:!graph.services.length})
+    result.groups.push(...graph.groups.map(g=>({...g,id:suffix(g.id),x:g.x+x,y:g.y+44})))
+    result.services.push(...graph.services.map(n=>({...n,id:suffix(n.id),originalId:n.id,statusSource:n.statusSource ?? n.id,group:suffix(n.group),x:n.x+x,y:n.y+44})))
+    result.links.push(...graph.links.map(([from,to,type])=>[suffix(from),suffix(to),type]))
+  }
+  return result
+}
+
 export function projectTopology(topology, project, labels) {
   const nodes = new Map(topology.services.map(node => [node.id, node]))
   const categories = new Map()
@@ -20,7 +44,7 @@ export function projectTopology(topology, project, labels) {
   let y = 12
   projectLanes.forEach((lane, index) => {
     const members = project ? project.lanes[lane] || [] : [...nodes.keys()].filter(id => (categories.get(id) || 'services') === lane)
-    if (!members.length && (project?.compact || ['pods', 'images', 'storage'].includes(lane))) return
+    if (!members.length && (project?.compact || topology.compact || ['pods', 'images', 'storage'].includes(lane))) return
     const height = 60 + Math.max(1, Math.ceil(members.length / columns)) * 84
     groups.push({id:lane, label:labels[lane], icon:['▤','◈','◇','⬡','▣','▱','⌁','⌗'][index], color:['ops','app','edge','edge','app','data','data','ops'][index], x:12, y, width:width-24, height})
     members.forEach((id, i) => services.push({...nodes.get(id), group:lane, x:32 + i % columns * 198, y:y + 52 + Math.floor(i / columns) * 84}))
@@ -53,6 +77,14 @@ export function validateTopology(input) {
     groupIds.add(group.id)
   }
   const serviceIds = new Set()
+  const environmentIds = new Set()
+  if (input.environments !== undefined) {
+    require(Array.isArray(input.environments) && input.environments.length <= 30, 'environments')
+    for (const env of input.environments) {
+      require(env && id(env.id) && env.id !== 'unclassified' && !environmentIds.has(env.id) && localized(env.label, 80), 'environments')
+      environmentIds.add(env.id)
+    }
+  }
   for (const [i, service] of input.services.entries()) {
     require(service && id(service.id) && !serviceIds.has(service.id) && groupIds.has(service.group)
       && text(service.name, 100) && text(service.role, 140) && fits(service, cardW, cardH, input)
@@ -64,6 +96,7 @@ export function validateTopology(input) {
         && service.secretDeployments.every(row => row && text(row.source, 260) && text(row.destination, 260)
           && ['server', 'namespace'].every(key => row[key] === undefined || text(row[key], 160))))), `services[${i}]`)
     serviceIds.add(service.id)
+    if (service.environments !== undefined) require(Array.isArray(service.environments) && new Set(service.environments).size === service.environments.length && service.environments.every(env=>environmentIds.has(env)), `services[${i}].environments`)
   }
   const edges = new Set()
   for (const [i, service] of input.services.entries()) {

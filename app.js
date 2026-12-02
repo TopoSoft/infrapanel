@@ -1,4 +1,4 @@
-import { cardW, cardH, types, maxFileSize, validateTopology, projectTopology } from './topology.js'
+import { cardW, cardH, types, maxFileSize, validateTopology, projectTopology, inEnvironment, scopeEnvironment, compareEnvironments } from './topology.js'
 import { copy, locales } from './i18n.js'
 
 const app = document.querySelector('#app')
@@ -21,8 +21,15 @@ let importSequence = 0
 let managed = false
 let baseTopology
 let selectedProject = ''
+let environment = '', compareWith = '', headings = []
+const environments = () => [...(baseTopology.environments || []), {id:'unclassified',label:copy.unclassifiedEnvironment}]
+const environmentLabel = id => environments().find(item=>item.id===id)?.label[state.locale] || t('allEnvironments')
 let theme = 'overview', routeId = '', stepIndex = -1
-const projectRoutes = () => (baseTopology.routes || []).filter(r => (r.project || '') === selectedProject)
+const projectRoutes = (scope = environment) => {
+  if (!scope) return (baseTopology.routes || []).filter(r=>(r.project || '') === selectedProject)
+  const allowed = new Set(baseTopology.services.filter(node=>inEnvironment(node,scope)).map(node=>node.id))
+  return (baseTopology.routes || []).filter(r=>(r.project || '') === selectedProject && r.steps.every(({edge})=>allowed.has(edge[0]) && allowed.has(edge[1])))
+}
 let scenario = 'current'
 const byTheme = () => projectRoutes().filter(r => theme === 'overview' || (theme === 'storage' ? r.category === 'storage' : theme === 'network' && r.category === 'general'))
 const themeRoutes = () => byTheme().filter(r => (r.scenario || 'current') === scenario)
@@ -87,6 +94,10 @@ async function refreshMonitor() {
 }
 
 function useTopology(topology, filename = '', live = false, projectId = '') {
+  if (topology !== baseTopology) {
+    environment = live && topology.environments?.some(e=>e.id==='prod') ? 'prod' : ''
+    compareWith = ''
+  }
   Object.assign(state, {group:'', query:'', selected:'', disabled:new Set(), zoom:1, x:0, y:0})
   theme = 'overview'
   scenario = 'current'
@@ -101,11 +112,12 @@ function useTopology(topology, filename = '', live = false, projectId = '') {
   renderShell()
 }
 
-function setGeometry() {
-  let topology = baseTopology
+function geometry(scope) {
+  let topology = scope ? {...scopeEnvironment(baseTopology, scope), compact:true} : baseTopology
   let project = topology.projects?.find(item => item.id === selectedProject)
   if (project && themeLanes[theme]) {
-    const included = new Set([...themeLanes[theme].flatMap(lane => project.lanes[lane] || []), ...themeRoutes().flatMap(route => route.steps.flatMap(step => step.edge.slice(0, 2)))])
+    const scopedRoutes = projectRoutes(scope).filter(r => (r.scenario || 'current') === scenario && (theme === 'storage' ? r.category === 'storage' : theme === 'network' && r.category === 'general'))
+    const included = new Set([...themeLanes[theme].flatMap(lane => project.lanes[lane] || []), ...scopedRoutes.flatMap(route => route.steps.flatMap(step => step.edge.slice(0, 2)))])
     if (['network','monitoring'].includes(theme)) {
       const members = new Set(project.lanes.services || [])
       for (const [from,to] of topology.links) {
@@ -120,6 +132,13 @@ function setGeometry() {
     dataFlows:copy.projectDataFlows, monitoring:copy.projectMonitoring,
     pods:copy.projectPods, images:copy.projectImages, storage:copy.projectStorage,
   })
+  return topology
+}
+
+function setGeometry() {
+  let topology = geometry(environment)
+  if (compareWith) topology = compareEnvironments(topology, geometry(compareWith), [environmentLabel(environment),environmentLabel(compareWith)])
+  headings = topology.headings || []
   width = topology.width
   height = topology.height
   groups = topology.groups
@@ -161,11 +180,12 @@ function renderShell() {
         ${managedTopology && !managed && !architectureTopology ? `<button id="managed" type="button">${t('live')}</button>` : ''}
         <span id="import-error" role="alert" hidden></span>
       </div>
+      ${!catalog && baseTopology.environments?.length ? `<div class="source-bar"><label>${t('environment')} <select id="environment"><option value="">${t('allEnvironments')}</option>${environments().map(e=>`<option value="${e.id}" ${environment===e.id?'selected':''}>${esc(e.label[state.locale])}</option>`).join('')}</select></label>${environment ? `<label>${t('compareEnvironment')} <select id="compare-environment"><option value="">${t('noComparison')}</option>${environments().filter(e=>e.id!==environment).map(e=>`<option value="${e.id}" ${compareWith===e.id?'selected':''}>${esc(e.label[state.locale])}</option>`).join('')}</select></label>` : ''}</div>` : ''}
       <details class="route-panel" id="manual"><summary>${['Documentation','Dokumentācija','Документация'][state.locale]}</summary><p><a href="./docs/MANUAL.md" target="_blank" rel="noopener">InfraPanel manual (EN)</a></p><label>${['Search the manual','Meklēt rokasgrāmatā','Поиск по руководству'][state.locale]} <input id="manual-search" type="search"></label><ul id="manual-results" aria-live="polite"></ul></details>
       ${catalog ? '<div id="project-catalog"></div>' : `<section class="stats ${managed ? 'live-stats' : ''}" aria-label="${t('services')}">
         ${[['services',services.length,'edge','◈'],['links',links.length,'app','⌁'],['ok',0,'data','✓'],['warn',0,'warning','!'],...(managed ? [['down',0,'danger','×'],['unchecked',0,'neutral','?']] : [])].map(([label,count,color,icon])=>`<div class="stat ${color}"><span class="stat-icon" aria-hidden="true">${icon}</span><div><span>${t(label)}</span><strong data-stat="${label}">${count}</strong></div></div>`).join('')}
       </section>
-      ${selectedProject || projectRoutes().length ? `<div class="source-bar">${Object.entries(themes).filter(([id]) => selectedProject || ['overview','storage'].includes(id)).map(([id,label]) => `<button data-theme="${id}" aria-pressed="${theme === id}">${t(label)}</button>`).join('')}</div><section id="routes" class="route-panel" aria-label="${t('routes')}"></section>` : ''}
+      ${selectedProject || projectRoutes().length ? `<div class="source-bar">${Object.entries(themes).filter(([id]) => selectedProject || ['overview','storage'].includes(id)).map(([id,label]) => `<button data-theme="${id}" aria-pressed="${theme === id}">${t(label)}</button>`).join('')}</div>${compareWith ? '' : `<section id="routes" class="route-panel" aria-label="${t('routes')}"></section>`}` : ''}
       <section class="map-panel" aria-label="${t('map')}">
         <div class="map-bar"><strong id="view-title"></strong><div class="legend">
           ${types.filter(type => links.some(link => link[2] === type)).map(type => `<button class="${type}" data-type="${type}"><i></i>${t(type)}</button>`).join('')}
@@ -249,7 +269,7 @@ function updateView() {
   const routeEdges = new Map((route?.steps || []).map(row => [row.edge.join(':'), row]))
   const routeNodes = new Set((step ? [step] : route?.steps || []).flatMap(row => row.edge.slice(0, 2)))
   const storageNodes = new Set(routes.flatMap(r => r.steps.flatMap(row => row.edge.slice(0, 2))))
-  services.filter(n => n.group === 'storage').forEach(n => storageNodes.add(n.id))
+  services.filter(n => n.group.split(':')[0] === 'storage' || (compareWith && theme === 'storage')).forEach(n => storageNodes.add(n.id))
   const panel = document.querySelector('#routes')
   if (panel) {
     const focused = document.activeElement?.dataset
@@ -271,8 +291,8 @@ function updateView() {
       for (const {edge:[from,to]} of candidate.steps) { visible.add(from); visible.add(to) }
     }
   }
-  const active = new Set(services.filter(n => (route ? routeNodes.has(n.id) : visible.has(n.id) && (!state.group || n.group === state.group)) && (theme !== 'storage' || storageNodes.has(n.id))).map(n=>n.id))
-  document.querySelector('#view-title').textContent = theme !== 'overview' ? t(themes[theme]) : selectedProject ? byId.get(selectedProject).name : state.group ? groupById.get(state.group).label[state.locale] : t('all')
+  const active = new Set(services.filter(n => (route ? routeNodes.has(n.id) : visible.has(n.id) && (!state.group || n.group.split(':')[0] === state.group)) && (theme !== 'storage' || storageNodes.has(n.id))).map(n=>n.id))
+  document.querySelector('#view-title').textContent = theme !== 'overview' ? t(themes[theme]) : selectedProject ? baseTopology.services.find(n=>n.id===selectedProject)?.name : state.group ? groupById.get(state.group || '')?.label[state.locale] || baseTopology.groups.find(g=>g.id===state.group)?.label[state.locale] : t('all')
   document.querySelector('#empty').textContent = services.length ? t('empty') : t('noProjectEvidence')
   document.querySelector('#empty').hidden = active.size > 0
   document.querySelectorAll('[data-group]').forEach(b=>b.setAttribute('aria-pressed', b.dataset.group === state.group))
@@ -281,7 +301,8 @@ function updateView() {
   motion.textContent = t(state.paused ? 'play' : 'pause')
   motion.setAttribute('aria-pressed', state.paused)
   document.querySelector('#scene').innerHTML = `
-    ${groups.map(g=>`<g class="zone ${g.color} ${state.group && state.group !== g.id ? 'muted' : ''}" data-zone="${g.id}" transform="translate(${g.x} ${g.y})"><rect width="${g.width}" height="${g.height}" rx="13"/><title>${esc(g.label[state.locale])}</title><svg x="17" y="18" width="${g.width - 30}" height="24"><text y="16">${esc(g.icon)} &nbsp; ${esc(g.label[state.locale].toLocaleUpperCase())}</text></svg>${selectedProject && !services.some(node=>node.group===g.id) ? `<text class="unverified-lane" x="22" y="70">${t('noProjectEvidence')}</text>` : ''}</g>`).join('')}
+    ${headings.map(h=>`<text class="environment-heading" x="${h.x}" y="34">${esc(h.label)}${h.empty ? ` · ${t('noProjectEvidence')}` : ''}</text>`).join('')}
+    ${groups.map(g=>`<g class="zone ${g.color} ${state.group && state.group !== g.id.split(':')[0] ? 'muted' : ''}" data-zone="${g.id}" transform="translate(${g.x} ${g.y})"><rect width="${g.width}" height="${g.height}" rx="13"/><title>${esc(g.label[state.locale])}</title><svg x="17" y="18" width="${g.width - 30}" height="24"><text y="16">${esc(g.icon)} &nbsp; ${esc(g.label[state.locale].toLocaleUpperCase())}</text></svg>${selectedProject && !services.some(node=>node.group===g.id) ? `<text class="unverified-lane" x="22" y="70">${t('noProjectEvidence')}</text>` : ''}</g>`).join('')}
     ${links.map(([from,to,type],i)=> {
       const key = [from,to,type].join(':')
       const routeRow = routeEdges.get(key)
@@ -356,7 +377,8 @@ function updateStatus() {
   }
   if (managed) {
     document.querySelector('#monitor-state').textContent = offline ? t('monitorOffline') : t('liveFooter')
-    document.querySelector('#event-list').innerHTML = events.slice(0,20).filter(e=>byId.has(e.id) && liveStates.includes(e.from) && liveStates.includes(e.to)).map(e=>`<li>${esc(new Date(e.at).toLocaleString(locales[state.locale]))} · ${esc(byId.get(e.id).name)}: ${t(e.from)} → ${t(e.to)}</li>`).join('')
+    const eventNodes = new Map(services.map(n=>[n.originalId ?? n.id,n]))
+    document.querySelector('#event-list').innerHTML = events.filter(e=>eventNodes.has(e.id) && liveStates.includes(e.from) && liveStates.includes(e.to)).slice(0,20).map(e=>`<li>${esc(new Date(e.at).toLocaleString(locales[state.locale]))} · ${esc(eventNodes.get(e.id).name)}: ${t(e.from)} → ${t(e.to)}</li>`).join('')
   }
 }
 
@@ -552,6 +574,18 @@ document.addEventListener('keydown', event => {
   }
 })
 app.addEventListener('change', async event => {
+  if (['environment','compare-environment'].includes(event.target.id)) {
+    const id = event.target.id
+    if (id === 'environment') {
+      environment = event.target.value
+      if (!environment || environment === compareWith) compareWith = ''
+    } else compareWith = event.target.value
+    Object.assign(state,{selected:'',group:'',zoom:1,x:0,y:0})
+    lastDetailTrigger = null
+    scenario = 'current'; routeId = ''; stepIndex = -1
+    setGeometry(); renderShell(); document.getElementById(id)?.focus()
+    return
+  }
   if (event.target.id === 'topology-file') {
     const file = event.target.files[0]
     event.target.value = ''
@@ -578,8 +612,9 @@ app.addEventListener('change', async event => {
   }
   if (!event.target.matches('select')) return
   state.locale = Number(event.target.value)
+  setGeometry()
   renderShell()
-  document.querySelector('select').focus()
+  document.querySelector('.top select').focus()
 })
 reducedMotion.addEventListener('change', event => { state.paused = event.matches; if (byId) updateView() })
 try {

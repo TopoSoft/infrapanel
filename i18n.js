@@ -1,5 +1,10 @@
 export const locales = ['en', 'lv', 'ru']
 export const copy = {
+  environment: ['Environment','Vide','Окружение'],
+  allEnvironments: ['All environments','Visas vides','Все окружения'],
+  unclassifiedEnvironment: ['Unclassified','Neklasificēta','Не определено'],
+  compareEnvironment: ['Compare with','Salīdzināt ar','Сравнить с'],
+  noComparison: ['No comparison','Bez salīdzināšanas','Без сравнения'],
   overview: ['Overview','Pārskats','Обзор'],
   demoMode: ['Public sample','Publisks paraugs','Публичный пример'],
   returnToPanel: ['Back to main panel','Atpakaļ uz galveno paneli','Вернуться в основную панель'],

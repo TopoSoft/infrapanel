@@ -133,6 +133,16 @@ with TemporaryDirectory() as work, ThreadingHTTPServer(('127.0.0.1', 0), Fixture
             page.wait_for_url('**/?demo=1')
             page.on('request', record_request)
             page.reload()
+            page.locator('#environment').select_option('prod')
+            expect(page.locator('[data-node="atlas"]')).to_have_count(1)
+            expect(page.locator('[data-node="beacon"]')).to_have_count(0)
+            page.locator('#compare-environment').select_option('dev')
+            expect(page.locator('.environment-heading')).to_have_count(2)
+            for node in ('atlas:0', 'beacon:1', 'host:0', 'host:1'):
+                expect(page.locator(f'[data-node="{node}"]')).to_have_count(1)
+            for node in ('atlas:1', 'beacon:0'):
+                expect(page.locator(f'[data-node="{node}"]')).to_have_count(0)
+            page.locator('#environment').select_option('')
             page.locator('[data-project="atlas"]').click()
             expect(page.locator('[data-zone="pods"]')).to_be_visible()
             expect(page.locator('[data-node="beacon"]')).to_have_count(0)
