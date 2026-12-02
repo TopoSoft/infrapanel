@@ -1,8 +1,8 @@
 export const cardW = 170
 export const cardH = 62
 export const types = ['traffic', 'data', 'telemetry', 'membership']
-export const maxFileSize = 512 * 1024
-export const projectLanes = ['servers', 'secrets', 'services', 'dataFlows', 'monitoring']
+export const maxFileSize = 1024 * 1024
+export const projectLanes = ['servers', 'secrets', 'services', 'pods', 'images', 'storage', 'dataFlows', 'monitoring']
 
 export function projectTopology(topology, project, labels) {
   const nodes = new Map(topology.services.map(node => [node.id, node]))
@@ -20,8 +20,9 @@ export function projectTopology(topology, project, labels) {
   let y = 12
   projectLanes.forEach((lane, index) => {
     const members = project ? project.lanes[lane] || [] : [...nodes.keys()].filter(id => (categories.get(id) || 'services') === lane)
+    if (!members.length && ['pods', 'images', 'storage'].includes(lane)) return
     const height = 60 + Math.max(1, Math.ceil(members.length / columns)) * 84
-    groups.push({id:lane, label:labels[lane], icon:['▤','◈','◇','⌁','⌗'][index], color:['ops','app','edge','data','ops'][index], x:12, y, width:width-24, height})
+    groups.push({id:lane, label:labels[lane], icon:['▤','◈','◇','⬡','▣','▱','⌁','⌗'][index], color:['ops','app','edge','edge','app','data','data','ops'][index], x:12, y, width:width-24, height})
     members.forEach((id, i) => services.push({...nodes.get(id), group:lane, x:32 + i % columns * 198, y:y + 52 + Math.floor(i / columns) * 84}))
     y += height + 12
   })
@@ -41,8 +42,8 @@ export function validateTopology(input) {
   require(input?.version === 1, 'version')
   require(size(input.width, 240, 12000) && size(input.height, 180, 12000), 'width / height')
   require(Array.isArray(input.groups) && input.groups.length > 0 && input.groups.length <= 30, 'groups')
-  require(Array.isArray(input.services) && input.services.length > 0 && input.services.length <= 300, 'services')
-  require(Array.isArray(input.links) && input.links.length <= 1200, 'links')
+  require(Array.isArray(input.services) && input.services.length > 0 && input.services.length <= 800, 'services')
+  require(Array.isArray(input.links) && input.links.length <= 3000, 'links')
   const groupIds = new Set()
   for (const [i, group] of input.groups.entries()) {
     require(group && id(group.id) && !groupIds.has(group.id) && text(group.icon, 8) && localized(group.label, 60)
@@ -55,6 +56,7 @@ export function validateTopology(input) {
     require(service && id(service.id) && !serviceIds.has(service.id) && groupIds.has(service.group)
       && text(service.name, 100) && text(service.role, 140) && fits(service, cardW, cardH, input)
       && ['ok', 'warn', 'unknown'].includes(service.status) && (service.description === undefined || localized(service.description, 1000))
+      && (service.runtime === undefined || (Array.isArray(service.runtime) && service.runtime.length <= 16 && service.runtime.every(value => text(value, 500))))
       && (service.secretLocations === undefined || (Array.isArray(service.secretLocations) && service.secretLocations.length <= 12
         && service.secretLocations.every(value => text(value, 260))))
       && (service.secretDeployments === undefined || (Array.isArray(service.secretDeployments) && service.secretDeployments.length <= 24
@@ -97,6 +99,7 @@ export function validateTopology(input) {
       require((project.kind === undefined || (project.kind === 'group' && remotes.length === 0))
         && (project.parent === undefined || id(project.parent))
         && ['description','purpose'].every(key => project[key] === undefined || text(project[key], 500))
+        && (project.placements === undefined || (Array.isArray(project.placements) && project.placements.length <= 24 && project.placements.every(value => text(value, 500))))
         && (project.aliases === undefined || (Array.isArray(project.aliases) && project.aliases.length <= 20 && project.aliases.every(alias => text(alias, 100)))), field)
       seen.set(project.id, project.parent)
     }

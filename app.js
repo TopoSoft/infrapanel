@@ -58,6 +58,7 @@ function useTopology(topology, filename = '', live = false, projectId = '') {
   if (topology.projects?.length) topology = projectTopology(topology, topology.projects.find(project => project.id === projectId), {
     servers:copy.projectServers, secrets:copy.projectSecrets, services:copy.services,
     dataFlows:copy.projectDataFlows, monitoring:copy.projectMonitoring,
+    pods:copy.projectPods, images:copy.projectImages, storage:copy.projectStorage,
   })
   managed = live
   width = topology.width
@@ -139,7 +140,7 @@ function renderCatalog() {
   const renderBranch = (project, ancestorMatches = false) => {
     const remotes = Object.entries(project.remotes)
     const aliases = project.aliases || []
-    const matches = !query || [project.name, project.id, project.description, project.purpose, ...aliases, ...remotes.flat()]
+    const matches = !query || [project.name, project.id, project.description, project.purpose, ...aliases, ...remotes.flat(), ...(project.placements || [])]
       .some(value => value?.toLocaleLowerCase().includes(query))
     const branches = children.get(project.id) || []
     const nested = branches.map(child => renderBranch(child, ancestorMatches || matches)).join('')
@@ -151,6 +152,7 @@ function renderCatalog() {
     const body = `${project.description ? `<p>${esc(project.description)}</p>` : ''}
       ${project.purpose ? `<p><strong>${t('catalogPurpose')}:</strong> ${esc(project.purpose)}</p>` : ''}
       ${aliases.length ? `<p><strong>${t('catalogAliases')}:</strong> ${esc(aliases.join(', '))}</p>` : ''}
+      ${project.placements?.length ? `<h4>${t('catalogPlacement')}</h4><ul class="secret-locations">${project.placements.map(value => `<li><code>${esc(value)}</code></li>`).join('')}</ul>` : ''}
       ${remotes.length ? `<h4>${t('catalogRemotes')} <span>${remotes.length}</span></h4><dl>${remotes.map(([name, url])=>`<dt>${esc(name)}</dt><dd><code>${esc(url)}</code></dd>`).join('')}</dl>` : isGroup ? '' : `<p>${t('noRemotes')}</p>`}`
     const card = `<article class="catalog-card" data-status="${project.status}" data-catalog-id="${project.id}">${branches.length ? '' : `<h3>${title}</h3>`}${body}</article>`
     return branches.length ? `<li><details class="catalog-branch" data-catalog-branch="${project.id}" open><summary>${title}</summary>${card}${nested ? `<ul class="catalog-tree">${nested}</ul>` : ''}</details></li>` : `<li>${card}</li>`
@@ -184,7 +186,7 @@ function pathBetween(a, b) {
 function updateView() {
   if (baseTopology.projectCatalog) { renderCatalog(); return }
   const query = state.query.trim().toLocaleLowerCase()
-  const visible = new Set(services.filter(n => !query || [n.name, n.role, ...(n.secretLocations || []), ...(n.secretDeployments || []).flatMap(row => [row.source, row.destination, row.server || '', row.namespace || ''])].some(value=>value.toLocaleLowerCase().includes(query))).map(n=>n.id))
+  const visible = new Set(services.filter(n => !query || [n.name, n.role, ...(n.runtime || []), ...(n.secretLocations || []), ...(n.secretDeployments || []).flatMap(row => [row.source, row.destination, row.server || '', row.namespace || ''])].some(value=>value.toLocaleLowerCase().includes(query))).map(n=>n.id))
   const active = new Set(services.filter(n => visible.has(n.id) && (!state.group || n.group === state.group)).map(n=>n.id))
   document.querySelector('#view-title').textContent = selectedProject ? byId.get(selectedProject).name : state.group ? groupById.get(state.group).label[state.locale] : t('all')
   document.querySelector('#empty').hidden = active.size > 0
@@ -226,6 +228,7 @@ function renderDetails() {
     return related.length ? related.map(link=>`<button data-related="${esc(link[1-index])}"><i class="${link[2]}"></i>${esc(byId.get(link[1-index]).name)}<span>↗</span></button>`).join('') : `<p>${t('noLinks')}</p>`
   }
   panel.innerHTML = `<button class="close" aria-label="${t('close')}">×</button><div class="eyebrow">${t('detail')}</div><h2>${esc(node.name)}</h2><p>${esc(node.description?.[state.locale] ?? node.role)}</p><span class="badge"></span>${managed ? '<p id="probe-info"></p>' : ''}
+    ${node.runtime?.length ? `<h3>${t('runtimeDetails')}</h3><ul class="secret-locations">${node.runtime.map(value=>`<li><code>${esc(value)}</code></li>`).join('')}</ul>` : ''}
     ${node.secretLocations?.length ? `<h3>${t('secretLocations')}</h3><ul class="secret-locations">${node.secretLocations.map(location=>`<li><code>${esc(location)}</code></li>`).join('')}</ul>` : ''}
     ${node.secretDeployments?.length ? `<h3>${t('secretDeployments')}</h3><ul class="secret-locations">${node.secretDeployments.map(row=>`<li><strong>${t('secretSource')}:</strong> <code>${esc(row.source)}</code><br><strong>${t('secretServer')}:</strong> <code>${esc(row.server ?? t('unverifiedSecret'))}</code><br><strong>${t('secretNamespace')}:</strong> <code>${esc(row.namespace ?? t('unverifiedSecret'))}</code><br><strong>${t('secretDestination')}:</strong> <code>${esc(row.destination)}</code></li>`).join('')}</ul>` : ''}
     <h3>${t('incoming')}</h3>${relations('incoming')}<h3>${t('outgoing')}</h3>${relations('outgoing')}`

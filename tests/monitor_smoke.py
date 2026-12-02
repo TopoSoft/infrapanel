@@ -71,7 +71,8 @@ with TemporaryDirectory() as work, ThreadingHTTPServer(('127.0.0.1', 0), Fixture
     catalog_file = Path(work) / 'topology.json'
     catalog = json.loads((ROOT / 'topology.example.json').read_text())
     catalog['projectCatalog'] = [
-        {'id':'cdn', 'name':'Cloudflare', 'status':'deployed', 'remotes':{}},
+        {'id':'cdn', 'name':'Cloudflare', 'status':'deployed', 'remotes':{},
+         'placements':['kubectl --context example-cluster -n demo get pods']},
         {'id':'demo-group', 'name':'Demo family', 'status':'unverified', 'kind':'group', 'remotes':{}},
         {'id':'repo-only', 'name':'Repository only', 'status':'notDeployed', 'parent':'demo-group',
          'description':'Fixture repository description', 'purpose':'Exercise catalog hierarchy', 'aliases':['Local tool'],
@@ -82,7 +83,10 @@ with TemporaryDirectory() as work, ThreadingHTTPServer(('127.0.0.1', 0), Fixture
     architecture['services'][0]['name'] = 'Architecture clients'
     architecture['services'][1]['secretLocations'] = ['example/inventory/vault.yml']
     architecture['services'][1]['secretDeployments'] = [{'source': 'kv/example/web', 'server': 'vault.example.test', 'destination': 'Kubernetes Secret · example-cluster / demo / web-runtime'}]
-    architecture['projects'] = [{'id': 'cdn', 'lanes': {'services': ['cdn'], 'dataFlows': ['users']}}, {'id': 'api', 'lanes': {'services': ['api']}}]
+    next(node for node in architecture['services'] if node['id'] == 'workers')['runtime'] = ['Ready: True', 'Node: example-worker']
+    architecture['projects'] = [{'id': 'cdn', 'lanes': {'services': ['cdn'], 'dataFlows': ['users'], 'pods': ['workers'],
+                                                      'images': ['cache'], 'storage': ['storage']}},
+                                {'id': 'api', 'lanes': {'services': ['api']}}]
     architecture_file.write_text(json.dumps(architecture))
     config.write_text(json.dumps({'version':1, 'intervalSeconds':5, 'timeoutSeconds':1,
                                   'probes':{'cdn':{'url':root+'/health'}, 'users':{'url':root+'/redirect','expected':[302]}},
@@ -120,8 +124,15 @@ with TemporaryDirectory() as work, ThreadingHTTPServer(('127.0.0.1', 0), Fixture
             expect(page.get_by_role('button', name='Architecture clients')).to_be_visible()
             page.locator('[data-project="cdn"]').click()
             expect(page.locator('[data-project="cdn"]')).to_have_attribute('aria-pressed', 'true')
-            expect(page.locator('#scene .zone')).to_have_count(5)
-            expect(page.locator('#scene .node')).to_have_count(2)
+            expect(page.locator('#scene .zone')).to_have_count(8)
+            expect(page.locator('#scene .node')).to_have_count(5)
+            for lane in ('pods', 'images', 'storage'):
+                expect(page.locator(f'#scene [data-zone="{lane}"]')).to_have_count(1)
+            page.locator('#scene [data-node="workers"]').focus()
+            page.keyboard.press('Enter')
+            expect(page.locator('#details')).to_contain_text('Node: example-worker')
+            expect(page.locator('#details [data-related="cache"]')).to_have_count(1)
+            expect(page.locator('#details [data-related="storage"]')).to_have_count(1)
             expect(page.locator('#scene [data-node="api"]')).to_have_count(0)
             expect(page.locator('#scene [data-zone="secrets"]')).to_contain_text('No verified entries')
             page.locator('[data-project="api"]').click()
@@ -132,6 +143,7 @@ with TemporaryDirectory() as work, ThreadingHTTPServer(('127.0.0.1', 0), Fixture
             page.get_by_role('button', name='Project catalog').click()
             expect(page.locator('#graph')).to_have_count(0)
             expect(page.locator('[data-catalog-id="cdn"][data-status="deployed"]')).to_be_visible()
+            expect(page.locator('[data-catalog-id="cdn"]')).to_contain_text('kubectl --context example-cluster -n demo get pods')
             branch = page.locator('[data-catalog-branch="demo-group"]')
             project = branch.locator('[data-catalog-id="repo-only"][data-status="notDeployed"]')
             expect(project.locator('code')).to_have_text(['git@example.test:demo/repo.git', 'https://example.test/other/repo.git'])

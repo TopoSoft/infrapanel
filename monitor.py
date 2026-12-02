@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 ROOT = Path(__file__).resolve().parent
-MAX_FILE = 512 * 1024
+MAX_FILE = 1024 * 1024
 ASSETS = {
     '/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascript'),
     '/i18n.js': ('i18n.js', 'text/javascript'), '/topology.js': ('topology.js', 'text/javascript'),
@@ -31,7 +31,7 @@ def read_json(path):
     with Path(path).open('rb') as file:
         raw = file.read(MAX_FILE + 1)
     if len(raw) > MAX_FILE:
-        raise ValueError('JSON file exceeds 512 KiB')
+        raise ValueError('JSON file exceeds 1 MiB')
     return json.loads(raw)
 
 
