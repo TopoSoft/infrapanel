@@ -23,7 +23,7 @@ From the repository root, run `python3 -m http.server 4176 --bind 127.0.0.1`. Op
 - Top-level `version` is `1`. `width` (240–12000) and `height` (180–12000) describe the SVG canvas in layout units.
 - `groups`: 1–30 objects with `id`, `icon`, `label` (EN/LV/RU), `color` (`edge`, `app`, `data`, or `ops`), and `x`, `y`, `width`, `height`. Zones are drawn from their top-left coordinates.
 - `services`: 1–300 objects with `id`, `group` (zone ID), `name`, `role`, `x`, `y`, `status` (`ok`, `warn`, or `unknown`), and optional `description` (EN/LV/RU). Managed views ignore the file status. Cards are 170 × 62 layout units.
-- `links`: up to 1200 unique `[sourceId, targetId, type]` triples where the service IDs differ and `type` is `traffic`, `data`, `telemetry`, or `membership`. Membership shows project structure without motion. Cross-zone membership links appear when a connected node is selected.
+- `links`: up to 1200 unique `[sourceId, targetId, type]` triples where the service IDs differ and `type` is `traffic`, `data`, `telemetry`, or `membership`. Dashed membership links show project structure; moving indicators are decorative and do not represent measured traffic. Cross-zone membership links appear when a connected node is selected.
 - IDs use lowercase letters, digits, hyphens, and underscores, start with a letter or digit, and are at most 48 characters. IDs must be unique within their collection. Coordinates and dimensions are integers, and zones/cards must fit inside the canvas. Maximum file size is 512 KiB. Invalid imports leave the current map intact.
 
 ## Run live monitoring

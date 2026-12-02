@@ -74,6 +74,7 @@ with sync_playwright() as playwright:
     page.on('request', lambda request: requests.append(request.url))
     sample['services'][0]['name'] = 'Private <sample> service'
     sample['width'] = 1100
+    sample['links'] = [['users', 'cdn', 'membership']]
     def open_json(data):
         with page.expect_file_chooser() as picker:
             page.get_by_role('button', name='Open topology JSON').click()
@@ -83,6 +84,10 @@ with sync_playwright() as playwright:
     expect(page.get_by_role('button', name='Private <sample> service')).to_be_visible()
     expect(page.locator('#graph')).to_have_attribute('viewBox', '0 0 1100 500')
     expect(page.locator('.filename')).to_have_text('other-repo.json')
+    signal = page.locator('.wire.membership .signal')
+    expect(signal).to_have_css('animation-play-state', 'running')
+    page.get_by_role('button', name='Pause flow').click()
+    expect(signal).to_have_css('animation-play-state', 'paused')
     open_json(b'{')
     expect(page.get_by_role('alert')).to_contain_text('not valid JSON')
     sample['links'][0][1] = 'missing-service'

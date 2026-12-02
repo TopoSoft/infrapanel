@@ -96,7 +96,7 @@ function renderShell() {
       <section class="map-panel" aria-label="${t('map')}">
         <div class="map-bar"><strong id="view-title"></strong><div class="legend">
           ${types.filter(type => links.some(link => link[2] === type)).map(type => `<button class="${type}" data-type="${type}"><i></i>${t(type)}</button>`).join('')}
-          <button id="motion" ${links.some(link=>link[2] !== 'membership') ? '' : 'hidden'}></button>
+          <button id="motion" ${links.length ? '' : 'hidden'}></button>
         </div></div>
         <div class="canvas">
           <svg id="graph" viewBox="0 0 ${width} ${height}" aria-label="${t('map')}"><defs><clipPath id="node-text"><rect x="48" y="16" width="116" height="34"/></clipPath></defs><g id="scene"></g></svg>
@@ -154,7 +154,7 @@ function updateView() {
       const related = state.selected === from || state.selected === to
       if (type === 'membership' && a.group !== b.group && !related) return ''
       const path = pathBetween(a, b)
-      return `<g class="wire ${type} ${state.selected && !related ? 'muted' : ''}"><path d="${path}"/>${type === 'membership' ? '' : `<path class="signal phase-${i % 7}" pathLength="100" d="${path}"/>`}</g>`
+      return `<g class="wire ${type} ${state.selected && !related ? 'muted' : ''}"><path d="${path}"/><path class="signal phase-${i % 7}" pathLength="100" d="${path}"/></g>`
     }).join('')}
     ${services.map(n=> {
       const included = active.has(n.id)
