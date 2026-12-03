@@ -1,5 +1,7 @@
 export const locales = ['en', 'lv', 'ru']
 export const copy = {
+  projectAgents: ['Agents and models','Aģenti un modeļi','Агенты и модели'],
+  agentEvidenceNote: ['Connections describe configuration or code. Only an execution trace can confirm the agent, model, and provider used in a real run.','Savienojumi apraksta konfigurāciju vai kodu. Tikai izpildes izsekojums var apstiprināt konkrētajā izpildē izmantoto aģentu, modeli un pakalpojuma sniedzēju.','Связи показывают конфигурацию или код. Только трасса запуска подтверждает, какие агент, модель и провайдер реально отработали.'],
   hideSensitive: ['Hide sensitive information','Slēpt sensitīvu informāciju','Скрыть чувствительные данные'],
   privacyNote: ['Screen sharing mode. The browser still has access to the original data.','Ekrāna kopīgošanas režīms. Pārlūkprogrammai joprojām ir pieejami sākotnējie dati.','Режим демонстрации экрана. Исходные данные остаются доступны браузеру.'],
   privateResource: ['Resource','Resurss','Ресурс'],

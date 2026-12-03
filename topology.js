@@ -2,7 +2,7 @@ export const cardW = 170
 export const cardH = 62
 export const types = ['traffic', 'data', 'telemetry', 'membership']
 export const maxFileSize = 1024 * 1024
-export const projectLanes = ['servers', 'secrets', 'services', 'pods', 'images', 'storage', 'dataFlows', 'monitoring']
+export const projectLanes = ['servers', 'secrets', 'services', 'pods', 'images', 'storage', 'dataFlows', 'monitoring', 'agents']
 
 export function inEnvironment(node, environment) {
   return !environment || (environment === 'unclassified' ? !node.environments?.length : node.environments?.includes(environment))
@@ -44,9 +44,9 @@ export function projectTopology(topology, project, labels) {
   let y = 12
   projectLanes.forEach((lane, index) => {
     const members = project ? project.lanes[lane] || [] : [...nodes.keys()].filter(id => (categories.get(id) || 'services') === lane)
-    if (!members.length && (project?.compact || topology.compact || ['pods', 'images', 'storage'].includes(lane))) return
+    if (!members.length && (project?.compact || topology.compact || ['pods', 'images', 'storage', 'agents'].includes(lane))) return
     const height = 60 + Math.max(1, Math.ceil(members.length / columns)) * 84
-    groups.push({id:lane, label:labels[lane], icon:['▤','◈','◇','⬡','▣','▱','⌁','⌗'][index], color:['ops','app','edge','edge','app','data','data','ops'][index], x:12, y, width:width-24, height})
+    groups.push({id:lane, label:labels[lane], icon:['▤','◈','◇','⬡','▣','▱','⌁','⌗','✦'][index], color:['ops','app','edge','edge','app','data','data','ops','app'][index], x:12, y, width:width-24, height})
     members.forEach((id, i) => services.push({...nodes.get(id), group:lane, x:32 + i % columns * 198, y:y + 52 + Math.floor(i / columns) * 84}))
     y += height + 12
   })

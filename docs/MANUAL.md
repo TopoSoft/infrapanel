@@ -6,6 +6,8 @@ From the repository root, run `python3 -m http.server 4176 --bind 127.0.0.1`. Op
 
 ## Explore
 
+**Agents and models** appears for projects with an `agents` lane. This lane is separate from the operational overview. Use it for coordinators, workers, provider catalogs, routing policies and trace evidence. Label code defaults separately from observed execution and assign the relevant environment IDs. Do not copy prompts, response content, credentials, or tenant identifiers into topology data.
+
 Select **Hide sensitive information** before sharing your screen. It replaces project and resource names with numbered labels and hides addresses, runtime evidence, secret pointers, Git remotes, and walkthrough text. The map, links, status indicators, and environment filters remain available. Click the same control to restore the original view. The setting is remembered in the current browser tab. It does not redact the source data or restrict browser/API access. Use **Public sample** instead when sharing the panel itself with an external viewer.
 
 - Open **Documentation** to search the text of this English manual without changing the map filters. It does not index private repositories or runbooks.

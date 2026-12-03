@@ -55,8 +55,8 @@ const projectRoutes = (scope = environment) => {
 let scenario = 'current'
 const byTheme = () => projectRoutes().filter(r => theme === 'overview' || (theme === 'storage' ? r.category === 'storage' : theme === 'network' && r.category === 'general'))
 const themeRoutes = () => byTheme().filter(r => (r.scenario || 'current') === scenario)
-const themes = {overview:'overview', network:'networkView', placement:'placementView', storage:'storageView', secrets:'projectSecrets', monitoring:'projectMonitoring'}
-const themeLanes = {network:['dataFlows'], placement:['servers','services','pods','images'], storage:['storage'], secrets:['secrets'], monitoring:['monitoring']}
+const themes = {overview:'overview', network:'networkView', placement:'placementView', storage:'storageView', secrets:'projectSecrets', monitoring:'projectMonitoring', agents:'projectAgents'}
+const themeLanes = {network:['dataFlows'], placement:['servers','services','pods','images'], storage:['storage'], secrets:['secrets'], monitoring:['monitoring'], agents:['agents']}
 let snapshot = null
 let events = []
 let offline = false
@@ -136,6 +136,11 @@ function useTopology(topology, filename = '', live = false, projectId = '') {
 
 function geometry(scope) {
   let topology = scope ? {...scopeEnvironment(baseTopology, scope), compact:true} : baseTopology
+  if (theme !== 'agents' && topology.projects?.some(p=>p.lanes.agents?.length)) {
+    const agents = new Set(topology.projects.flatMap(p=>p.lanes.agents || []))
+    topology = {...topology, services:topology.services.filter(n=>!agents.has(n.id)),
+      projects:topology.projects.map(p=>({...p, lanes:Object.fromEntries(Object.entries(p.lanes).filter(([lane])=>lane!=='agents'))}))}
+  }
   let project = topology.projects?.find(item => item.id === selectedProject)
   if (project && themeLanes[theme]) {
     const scopedRoutes = projectRoutes(scope).filter(r => (r.scenario || 'current') === scenario && (theme === 'storage' ? r.category === 'storage' : theme === 'network' && r.category === 'general'))
@@ -152,7 +157,7 @@ function geometry(scope) {
   if (topology.projects?.length) topology = projectTopology(topology, project, {
     servers:copy.projectServers, secrets:copy.projectSecrets, services:copy.services,
     dataFlows:copy.projectDataFlows, monitoring:copy.projectMonitoring,
-    pods:copy.projectPods, images:copy.projectImages, storage:copy.projectStorage,
+    pods:copy.projectPods, images:copy.projectImages, storage:copy.projectStorage, agents:copy.projectAgents,
   })
   return topology
 }
@@ -208,7 +213,8 @@ function renderShell() {
       ${catalog ? '<div id="project-catalog"></div>' : `<section class="stats ${managed ? 'live-stats' : ''}" aria-label="${t('services')}">
         ${[['services',services.length,'edge','◈'],['links',links.length,'app','⌁'],['ok',0,'data','✓'],['warn',0,'warning','!'],...(managed ? [['down',0,'danger','×'],['unchecked',0,'neutral','?']] : [])].map(([label,count,color,icon])=>`<div class="stat ${color}"><span class="stat-icon" aria-hidden="true">${icon}</span><div><span>${t(label)}</span><strong data-stat="${label}">${count}</strong></div></div>`).join('')}
       </section>
-      ${selectedProject || projectRoutes().length ? `<div class="source-bar">${Object.entries(themes).filter(([id]) => selectedProject || ['overview','storage'].includes(id)).map(([id,label]) => `<button data-theme="${id}" aria-pressed="${theme === id}">${t(label)}</button>`).join('')}</div>${compareWith ? '' : `<section id="routes" class="route-panel" aria-label="${t('routes')}"></section>`}` : ''}
+      ${selectedProject || projectRoutes().length ? `<div class="source-bar">${Object.entries(themes).filter(([id]) => id === 'agents' ? baseTopology.projects?.find(p=>p.id===selectedProject)?.lanes.agents?.length : selectedProject || ['overview','storage'].includes(id)).map(([id,label]) => `<button data-theme="${id}" aria-pressed="${theme === id}">${t(label)}</button>`).join('')}</div>${compareWith ? '' : `<section id="routes" class="route-panel" aria-label="${t('routes')}"></section>`}` : ''}
+      ${theme === 'agents' ? `<p class="route-panel">${t('agentEvidenceNote')}</p>` : ''}
       <section class="map-panel" aria-label="${t('map')}">
         <div class="map-bar"><strong id="view-title"></strong><div class="legend">
           ${types.filter(type => links.some(link => link[2] === type)).map(type => `<button class="${type}" data-type="${type}"><i></i>${t(type)}</button>`).join('')}

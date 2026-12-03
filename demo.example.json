@@ -17,7 +17,8 @@
     {"id":"atlas-s3-next","environments":["prod"],"group":"sample","name":"Atlas exports v2","role":"S3 · planned target","x":824,"y":144,"status":"unknown"},
     {"id":"atlas-ingress","environments":["prod"],"group":"sample","name":"Atlas HTTPS ingress","role":"https://atlas.example.test","x":32,"y":228,"status":"ok"},
     {"id":"atlas-monitor","environments":["prod"],"group":"sample","name":"Atlas health probe","role":"HTTP check · sample status","x":230,"y":228,"status":"ok","statusSource":"atlas"},
-    {"id":"beacon-monitor","environments":["dev"],"group":"sample","name":"Beacon job monitor","role":"Queue check · sample status","x":428,"y":228,"status":"warn","statusSource":"beacon"}
+    {"id":"beacon-monitor","environments":["dev"],"group":"sample","name":"Beacon job monitor","role":"Queue check · sample status","x":428,"y":228,"status":"warn","statusSource":"beacon"},
+    {"id":"atlas-agent","environments":["prod"],"group":"sample","name":"Atlas coordinator","role":"Fictional source configuration","x":626,"y":228,"status":"unknown","runtime":["Sample only; no observed model call."]}
   ],
   "links": [
     ["atlas-ingress","atlas","traffic"],["atlas","atlas-s3","data"],["atlas","atlas-s3-next","data"],
@@ -26,7 +27,7 @@
     ["beacon","beacon-pod","membership"],["beacon-pod","host","membership"],["beacon-pod","beacon-image","membership"],["beacon","beacon-monitor","telemetry"]
   ],
   "projects": [
-    {"id":"atlas","lanes":{"servers":["host"],"secrets":["atlas-secret"],"services":["atlas"],"pods":["atlas-pod"],"images":["atlas-image"],"storage":["atlas-s3","atlas-s3-next"],"dataFlows":["atlas-ingress"],"monitoring":["atlas-monitor"]}},
+    {"id":"atlas","lanes":{"servers":["host"],"secrets":["atlas-secret"],"services":["atlas"],"pods":["atlas-pod"],"images":["atlas-image"],"storage":["atlas-s3","atlas-s3-next"],"dataFlows":["atlas-ingress"],"monitoring":["atlas-monitor"],"agents":["atlas-agent"]}},
     {"id":"beacon","lanes":{"servers":["host"],"services":["beacon"],"pods":["beacon-pod"],"images":["beacon-image"],"monitoring":["beacon-monitor"]}}
   ],
   "projectCatalog": [
